@@ -1,4 +1,5 @@
 import { Injectable, signal } from '@angular/core';
+import { REDESIGN_PHRASES_ES, REDESIGN_UI_ES } from './i18n-redesign.es';
 
 export type AppLanguage = 'en' | 'es';
 
@@ -25,6 +26,7 @@ const ES: Record<string, string> = {
 };
 
 const UI_ES: Record<string, string> = {
+  ...REDESIGN_UI_ES,
   'Human motion': 'Movimiento humano', 'Audible alarm': 'Alarma sonora', 'Visual signaling': 'Señalización visual', 'OLED display': 'Pantalla OLED',
   'Device category': 'Categoría del dispositivo', 'Sensor': 'Sensor', 'Actuator': 'Actuador', 'Display': 'Visualización',
   'Information & location': 'Información y ubicación', 'Measurement configuration': 'Configuración de medición',
@@ -267,6 +269,7 @@ const UI_ES_CASE_INSENSITIVE = new Map(
 );
 
 const PHRASES_ES: Array<[RegExp, string]> = [
+  ...REDESIGN_PHRASES_ES,
   [/\bUnassigned\b/gi, 'Sin asignar'], [/\bUnknown\b/gi, 'Desconocido'], [/\bPending\b/gi, 'Pendiente'],
   [/\bFloor Plan\b/g, 'Plano'], [/\bFloor (\d+)\b/g, 'Piso $1'], [/\bRoom\b/g, 'Sala'],
   [/\bspaces\b/gi, 'espacios'], [/\bdevices\b/gi, 'dispositivos'], [/\bfloors\b/gi, 'pisos'],
