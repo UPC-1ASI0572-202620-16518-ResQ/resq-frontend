@@ -4,9 +4,9 @@
 .local-plan-notice {
   margin: 0;
   padding: 9px 20px;
-  border-block: 1px solid #d8e5dc;
-  background: #f5faf6;
-  color: #345640;
+  border-block: 1px solid var(--rq-border);
+  background: var(--rq-surface-2);
+  color: var(--rq-text-2);
   font-size: 12px;
   font-weight: 700;
 }
@@ -24,7 +24,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: #1570ef;
+  color: var(--rq-primary);
   text-decoration: none;
   font-size: 12px;
 }
@@ -34,7 +34,7 @@
 }
 .editor-header p {
   margin: 0;
-  color: #667085;
+  color: var(--rq-muted);
   font-size: 13px;
 }
 .header-actions {
@@ -50,16 +50,16 @@
   border: 1px solid var(--resq-border);
   border-radius: 7px;
   background: #fff;
-  color: #344054;
+  color: var(--rq-text-2);
   font-weight: 700;
 }
 .header-actions .primary {
-  background: #1570ef;
-  border-color: #1570ef;
+  background: var(--rq-primary);
+  border-color: var(--rq-primary);
   color: #fff;
 }
 .header-actions .danger {
-  color: #d92d20;
+  color: var(--rq-critical);
 }
 .toolbar {
   display: flex;
@@ -80,11 +80,11 @@
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
-  color: #475467;
+  color: var(--rq-text-2);
   font-size: 11px;
 }
 .toolbar button.active {
-  background: #1570ef;
+  background: var(--rq-primary);
   color: #fff;
 }
 .toolbar button:disabled {
@@ -110,7 +110,7 @@
   align-items: center;
   gap: 4px;
   margin-left: 5px;
-  color: #475467;
+  color: var(--rq-text-2);
   font-size: 11px;
 }
 .editor-layout {
@@ -133,7 +133,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  border-bottom: 1px solid #f2f4f7;
+  border-bottom: 1px solid var(--rq-surface-2);
   padding-bottom: 11px;
 }
 .spaces-panel h2 h2 {
@@ -142,7 +142,7 @@
 }
 .spaces-panel header p {
   font-size: 11px;
-  color: #98a2b3;
+  color: var(--rq-subtle);
   margin: 3px 0 0;
 }
 .space-list {
@@ -159,14 +159,14 @@
   gap: 8px;
   align-items: center;
   padding: 8px;
-  border: 1px solid #eaecf0;
+  border: 1px solid var(--rq-border);
   border-radius: 7px;
   background: #fff;
   text-align: left;
 }
 .space-list > button.active {
-  border-color: #1570ef;
-  background: #f5f9ff;
+  border-color: var(--rq-primary);
+  background: var(--rq-primary-soft);
 }
 .space-list > button > span {
   width: 32px;
@@ -174,8 +174,8 @@
   display: grid;
   place-items: center;
   border-radius: 6px;
-  background: #eff6ff;
-  color: #1570ef;
+  background: var(--rq-primary-soft);
+  color: var(--rq-primary);
 }
 .space-list b,
 .space-list small,
@@ -184,21 +184,21 @@
 }
 .space-list b {
   font-size: 12px;
-  color: #344054;
+  color: var(--rq-text-2);
 }
 .space-list small {
   font-size: 10px;
-  color: #667085;
+  color: var(--rq-muted);
   margin-top: 2px;
 }
 .space-list em {
   grid-column: 2;
   font-size: 9px;
-  color: #98a2b3;
+  color: var(--rq-subtle);
   font-style: normal;
 }
 .space-list em.configured {
-  color: #079455;
+  color: var(--rq-ok);
 }
 .upload-card {
   display: grid;
@@ -215,7 +215,7 @@
 }
 .upload-card small {
   font-size: 10px;
-  color: #667085;
+  color: var(--rq-muted);
 }
 .upload-card label,
 .upload-card button {
@@ -224,7 +224,7 @@
   gap: 5px;
   border: 0;
   background: transparent;
-  color: #1570ef;
+  color: var(--rq-primary);
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
@@ -234,7 +234,7 @@
 }
 .upload-card .error {
   font-size: 10px;
-  color: #d92d20;
+  color: var(--rq-critical);
 }
 .canvas-card {
   overflow: hidden;
@@ -246,12 +246,12 @@
   justify-content: space-between;
   align-items: center;
   padding: 0 13px;
-  border-bottom: 1px solid #f2f4f7;
-  color: #475467;
+  border-bottom: 1px solid var(--rq-surface-2);
+  color: var(--rq-text-2);
   font-size: 12px;
 }
 .canvas-title small {
-  color: #98a2b3;
+  color: var(--rq-subtle);
 }
 .canvas-card svg {
   width: 100%;
@@ -275,13 +275,13 @@
   fill: #e8f1f8;
 }
 .element-shape.wall {
-  fill: #344054;
+  fill: var(--rq-text-2);
 }
 .element-shape.door {
   fill: #b47b46;
 }
 .element-shape.restroom {
-  fill: #edf4ff;
+  fill: var(--rq-primary-soft);
 }
 .plan-element text,
 .space-shape text {
@@ -289,7 +289,7 @@
   text-anchor: middle;
   font-size: 12px;
   font-weight: 700;
-  fill: #344054;
+  fill: var(--rq-text-2);
 }
 .plan-element line {
   pointer-events: none;
@@ -304,7 +304,7 @@
 }
 .space-shape.selected polygon,
 .plan-element.selected .element-shape {
-  stroke: #1570ef;
+  stroke: var(--rq-primary);
   stroke-width: 4;
 }
 .space-shape .room-number {
@@ -313,30 +313,30 @@
 }
 .drawing-preview {
   fill: #1570ef16;
-  stroke: #1570ef;
+  stroke: var(--rq-primary);
   stroke-width: 2;
   stroke-dasharray: 8 5;
   pointer-events: none;
 }
 .resize-handle {
-  fill: #1570ef;
+  fill: var(--rq-primary);
   stroke: #fff;
   stroke-width: 2;
   cursor: nwse-resize;
 }
 .device-marker circle {
-  fill: #1570ef;
+  fill: var(--rq-primary);
   stroke: #fff;
   stroke-width: 3;
 }
 .device-marker.warning circle {
-  fill: #f79009;
+  fill: var(--rq-warning);
 }
 .device-marker.critical circle {
-  fill: #f04438;
+  fill: var(--rq-critical);
 }
 .device-marker.offline circle {
-  fill: #98a2b3;
+  fill: var(--rq-subtle);
 }
 .device-marker text {
   fill: #fff;
@@ -355,7 +355,7 @@
   display: grid;
   place-content: center;
   text-align: center;
-  color: #98a2b3;
+  color: var(--rq-subtle);
 }
 .empty-properties mat-icon {
   margin: auto;
@@ -364,7 +364,7 @@
   height: 35px;
 }
 .empty-properties b {
-  color: #475467;
+  color: var(--rq-text-2);
   margin-top: 10px;
 }
 .empty-properties p {
@@ -382,10 +382,10 @@
   font-size: 45px;
   width: 45px;
   height: 45px;
-  color: #98a2b3;
+  color: var(--rq-subtle);
 }
 .not-found a {
-  color: #1570ef;
+  color: var(--rq-primary);
 }
 @media (max-width: 1100px) {
   .editor-layout {
@@ -432,10 +432,10 @@
 .panel-tabs button,
 .device-category-tabs button,
 .add-plan-device {
-  border: 1px solid #d0d5dd;
+  border: 1px solid var(--rq-border-strong);
   border-radius: 8px;
   background: #fff;
-  color: #475467;
+  color: var(--rq-text-2);
   padding: 9px 6px;
   cursor: pointer;
   font: inherit;
@@ -447,14 +447,14 @@
 }
 .panel-tabs button.active,
 .device-category-tabs button.active {
-  background: #eff6ff;
-  border-color: #1570ef;
-  color: #175cd3;
+  background: var(--rq-primary-soft);
+  border-color: var(--rq-primary);
+  color: var(--rq-primary-strong);
   font-weight: 700;
 }
 .add-plan-device {
   width: 100%;
-  color: #1570ef;
+  color: var(--rq-primary);
 }
 .properties-backdrop {
   position: fixed;
@@ -474,7 +474,7 @@
   max-height: calc(100dvh - 48px);
   overflow: hidden;
   background: #fff;
-  border: 1px solid #e4e7ec;
+  border: 1px solid var(--rq-border);
   border-radius: 18px;
   box-shadow: 0 24px 70px rgb(16 24 40 / 28%);
 }
@@ -484,12 +484,12 @@
   align-items: start;
   gap: 16px;
   padding: 22px 24px;
-  background: #f8fafc;
-  border-bottom: 1px solid #eaecf0;
+  background: var(--rq-surface-2);
+  border-bottom: 1px solid var(--rq-border);
   flex-shrink: 0;
 }
 .modal-eyebrow {
-  color: #1570ef;
+  color: var(--rq-primary);
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.12em;
@@ -497,15 +497,15 @@
 .modal-heading h2 {
   margin: 5px 0;
   font-size: 21px;
-  color: #101828;
+  color: var(--rq-ink);
 }
 .modal-heading p {
   margin: 0;
   font-size: 12px;
-  color: #667085;
+  color: var(--rq-muted);
 }
 .modal-close {
-  border: 1px solid #e4e7ec;
+  border: 1px solid var(--rq-border);
   border-radius: 8px;
   width: 36px;
   height: 36px;
@@ -536,7 +536,7 @@
   display: grid;
   gap: 6px;
   font-size: 12px;
-  color: #475467;
+  color: var(--rq-text-2);
   min-width: 0;
 }
 .area-properties input,
@@ -545,50 +545,50 @@
   width: 100%;
   min-width: 0;
   min-height: 40px;
-  border: 1px solid #d0d5dd;
+  border: 1px solid var(--rq-border-strong);
   padding: 8px 10px;
   border-radius: 8px;
   background: white;
-  color: #344054;
+  color: var(--rq-text-2);
 }
 .area-properties button {
   min-height: 40px;
-  border: 1px solid #d0d5dd;
+  border: 1px solid var(--rq-border-strong);
   border-radius: 8px;
   background: white;
-  color: #344054;
+  color: var(--rq-text-2);
   cursor: pointer;
 }
 .area-properties button.primary {
-  background: #1570ef;
+  background: var(--rq-primary);
   color: white;
-  border-color: #1570ef;
+  border-color: var(--rq-primary);
 }
 .area-properties .delete-selection {
-  color: #d92d20;
-  border-color: #fecdca;
+  color: var(--rq-critical);
+  border-color: var(--rq-critical-200);
 }
 .device-marker rect,
 .device-marker polygon {
-  fill: #1570ef;
+  fill: var(--rq-primary);
   stroke: #fff;
   stroke-width: 3;
 }
 .device-marker.warning rect,
 .device-marker.warning polygon {
-  fill: #f79009;
+  fill: var(--rq-warning);
 }
 .device-marker.critical rect,
 .device-marker.critical polygon {
-  fill: #f04438;
+  fill: var(--rq-critical);
 }
 .device-marker.offline rect,
 .device-marker.offline polygon {
-  fill: #98a2b3;
+  fill: var(--rq-subtle);
 }
 .device-marker.selected rect,
 .device-marker.selected polygon {
-  stroke: #1570ef;
+  stroke: var(--rq-primary);
   stroke-width: 5;
 }
 .device-marker text {

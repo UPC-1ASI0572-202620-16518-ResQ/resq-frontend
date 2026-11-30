@@ -71,11 +71,11 @@
   cursor: pointer;
 }
 .device-list > button.active {
-  border-color: #1570ef;
-  background: #f5f9ff;
+  border-color: var(--rq-primary);
+  background: var(--rq-primary-soft);
 }
 .device-list > button > mat-icon {
-  color: #1570ef;
+  color: var(--rq-primary);
 }
 .device-list b,
 .device-list small,
@@ -92,12 +92,12 @@
 }
 .device-list em {
   margin-top: 3px;
-  color: #f79009;
+  color: var(--rq-warning);
   font-size: 9px;
   font-style: normal;
 }
 .device-list > p {
-  color: #98a2b3;
+  color: var(--rq-subtle);
   font-size: 10px;
 }
 
@@ -108,7 +108,7 @@
   cursor: grabbing;
 }
 .device-marker.selected circle {
-  stroke: #1570ef;
+  stroke: var(--rq-primary);
   stroke-width: 5;
   filter: drop-shadow(0 0 4px rgb(21 112 239 / 45%));
 }
@@ -117,7 +117,7 @@
 }
 .space-shape .stair-step {
   pointer-events: none;
-  fill: #f8fafc;
+  fill: var(--rq-surface-2);
   stroke: #8293a5;
   stroke-width: 1.5;
 }
@@ -140,20 +140,20 @@
   border: 1px solid #cbd5e1;
   border-radius: 7px;
   background: #fff;
-  color: #344054;
+  color: var(--rq-text-2);
 }
 
 .floor-selector mat-icon {
   width: 18px;
   height: 18px;
   font-size: 18px;
-  color: #1570ef;
+  color: var(--rq-primary);
 }
 .floor-selector select {
   border: 0;
   outline: 0;
   background: transparent;
-  color: #344054;
+  color: var(--rq-text-2);
   font-weight: 700;
 }
 
@@ -232,7 +232,7 @@
 }
 .device-registration-dialog h2 { display: flex; align-items: center; gap: 9px; }
 .device-registration-dialog .device-dialog-hint {
-  font-size: 12px; color: #667085; line-height: 1.5;
+  font-size: 12px; color: var(--rq-muted); line-height: 1.5;
 }
 .device-registration-dialog .device-kind-tabs,
 .device-registration-dialog .device-modal-tabs {
@@ -245,13 +245,13 @@
 .device-registration-dialog .device-modal-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .device-registration-dialog .device-kind-tabs button,
 .device-registration-dialog .device-modal-tabs button {
-  min-width: 0; border: 1px solid #d0d5dd; background: #fff;
+  min-width: 0; border: 1px solid var(--rq-border-strong); background: #fff;
   border-radius: 8px; padding: 9px 6px; font-weight: 650;
   cursor: pointer;
 }
 .device-registration-dialog .device-kind-tabs button.active,
 .device-registration-dialog .device-modal-tabs button.active {
-  background: #eff6ff; color: #175cd3; border-color: #1570ef;
+  background: var(--rq-primary-soft); color: var(--rq-primary-strong); border-color: var(--rq-primary);
 }
 .device-registration-dialog .device-form-fields {
   display: grid; grid-template-columns: minmax(0, 1fr);
@@ -260,25 +260,25 @@
 .device-registration-dialog .device-form-field {
   display: flex; flex-direction: column; align-items: stretch;
   min-width: 0; gap: 5px; margin: 0;
-  color: #344054; font-size: 12px; font-weight: 650;
+  color: var(--rq-text-2); font-size: 12px; font-weight: 650;
 }
-.device-registration-dialog .device-form-field strong { color: #d92d20; }
+.device-registration-dialog .device-form-field strong { color: var(--rq-critical); }
 .device-registration-dialog .device-form-field input,
 .device-registration-dialog .device-form-field select {
   display: block; box-sizing: border-box; width: 100%; min-width: 0;
   height: 39px; padding: 8px 10px; background: #fff;
   border: 1px solid #cbd5e1; border-radius: 7px;
-  font: inherit; font-size: 13px; font-weight: 400; color: #101828;
+  font: inherit; font-size: 13px; font-weight: 400; color: var(--rq-ink);
 }
 .device-registration-dialog .device-form-field small {
-  font-size: 11px; color: #667085; font-weight: 400;
+  font-size: 11px; color: var(--rq-muted); font-weight: 400;
 }
 .device-registration-dialog .device-form-help {
-  font-size: 12px; line-height: 1.5; color: #667085; margin: 0;
+  font-size: 12px; line-height: 1.5; color: var(--rq-muted); margin: 0;
 }
 .device-registration-dialog .device-form-error {
-  font-size: 12px; line-height: 1.5; color: #b42318;
-  background: #fef3f2; border: 1px solid #fecdca;
+  font-size: 12px; line-height: 1.5; color: var(--rq-critical-strong);
+  background: var(--rq-critical-soft); border: 1px solid var(--rq-critical-200);
   padding: 9px 10px; border-radius: 7px; margin: 0;
 }
 .device-registration-dialog .device-modal-actions {
