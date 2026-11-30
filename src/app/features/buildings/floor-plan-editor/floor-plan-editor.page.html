@@ -190,7 +190,7 @@
                 <button type="button" (click)="selectDevice(item.device.id)"
                   [attr.aria-pressed]="selectedDevice()?.id === item.device.id">
                   <mat-icon aria-hidden="true">{{
-                    deviceCategory() === 'SENSOR' ? 'sensors' :
+                    isEsp32(item.device) ? 'memory' : deviceCategory() === 'SENSOR' ? 'sensors' :
                     deviceCategory() === 'DISPLAY' ? 'display_settings' : 'bolt'
                   }}</mat-icon>
                   <span>
@@ -388,21 +388,27 @@
                 tabindex="0"
                 role="button"
                 [attr.aria-label]="deviceLabel(device)"
+                [attr.aria-pressed]="selectedDevice()?.id === device.id"
                 (keydown.enter)="selectDevice(device.id)"
                 (keydown.space)="$event.preventDefault(); selectDevice(device.id)"
                 (pointerdown)="beginDeviceDrag($event, device.id)"
               >
-                @if (deviceCategoryFor(device) === 'ACTUATOR') {
+                @if (isEsp32(device)) {
+                  <rect x="-13" y="-13" width="26" height="26" rx="6" />
+                  <foreignObject class="esp32-marker-glyph" x="-9" y="-9" width="18" height="18" aria-hidden="true">
+                    <mat-icon>memory</mat-icon>
+                  </foreignObject>
+                } @else if (deviceCategoryFor(device) === 'ACTUATOR') {
                   <rect x="-12" y="-12" width="24" height="24" rx="5" />
                 } @else if (deviceCategoryFor(device) === 'DISPLAY') {
                   <polygon points="0,-14 14,0 0,14 -14,0" />
                 } @else {
                   <circle r="12" />
                 }
-                <text y="4">{{ deviceLetter(device) }}</text>
+                @if (!isEsp32(device)) { <text y="4">{{ deviceLetter(device) }}</text> }
                 <title>
-                  {{ deviceLabel(device) }} · {{ device.name }} · {{ device.code }} ·
-                  {{ device.type }} · {{ device.status }} · {{ assignedSpaceLabel(device) }}
+                  {{ deviceLabel(device) }} · {{ device.code }} ·
+                  {{ isEsp32(device) ? 'ESP32 / IoT' : device.type }} · {{ device.status }} · {{ assignedSpaceLabel(device) }}
                 </title>
               </g>
             }

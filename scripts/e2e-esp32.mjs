@@ -231,6 +231,8 @@ try {
   assert(await page.locator('.device-list').evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1));
   const marker = page.locator('svg [aria-label="ESP32 · Technical room"]');
   await marker.waitFor();
+  assert.equal(await marker.locator('.esp32-marker-glyph mat-icon').textContent(), 'memory');
+  assert.equal(await marker.getAttribute('aria-pressed'), 'true');
   const center = await marker.boundingBox();
   await page.mouse.move(center.x + center.width / 2, center.y + center.height / 2);
   await page.mouse.down();
@@ -255,6 +257,7 @@ try {
   await marker.waitFor();
   assert.equal(await marker.getAttribute('transform'), position);
   assert.equal(await marker.count(), 1);
+  assert.equal(await marker.locator('.esp32-marker-glyph mat-icon').count(), 1);
   await screenshot('07-reloaded-position');
 
   await marker.focus();

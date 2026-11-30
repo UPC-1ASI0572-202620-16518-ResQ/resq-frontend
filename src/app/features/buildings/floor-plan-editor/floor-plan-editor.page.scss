@@ -608,6 +608,15 @@
 .device-marker text {
   font-size: 8px;
 }
+.esp32-marker-glyph { pointer-events: none; }
+.esp32-marker-glyph mat-icon {
+  display: block;
+  width: 18px;
+  height: 18px;
+  color: #fff;
+  font-size: 18px;
+}
+.device-marker:focus-visible { outline: 2px solid var(--rq-primary); outline-offset: 3px; }
 @media (max-width: 720px) {
   .properties-backdrop {
     padding: 10px;

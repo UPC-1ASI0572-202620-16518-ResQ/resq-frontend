@@ -372,7 +372,7 @@ export class FloorPlanEditorPage implements OnInit {
     return device && this.isEsp32(device) ? device : undefined;
   });
 
-  private isEsp32(device: Device): boolean {
+  isEsp32(device: Device): boolean {
     return isCompatibleEsp32({ externalReference: device.externalReferenceDetails, capabilities: device.capabilities });
   }
 
@@ -1324,7 +1324,6 @@ export class FloorPlanEditorPage implements OnInit {
     return deviceDefinition(device.type).category;
   }
   deviceLetter(device: Device): string {
-    if (this.isEsp32(device)) return '32';
     return (
       {
         Temperature: 'T',
