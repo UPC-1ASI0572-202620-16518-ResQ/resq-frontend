@@ -156,7 +156,7 @@
   width: 20px;
   height: 20px;
   font-size: 20px;
-  color: #667085;
+  color: var(--rq-muted);
 }
 
 .list-panel b {
@@ -200,7 +200,7 @@
   padding: 8px 14px;
   border: 0;
   border-radius: 8px;
-  background: #176b3a;
+  background: var(--rq-primary);
   color: #fff;
   font-weight: 700;
   cursor: pointer;
@@ -218,9 +218,9 @@
   gap: 12px;
   margin: 18px 0;
   padding: 16px;
-  border: 1px solid #d8e5dc;
+  border: 1px solid var(--rq-border);
   border-radius: 10px;
-  background: #f7faf8;
+  background: var(--rq-surface-2);
 }
 
 .rule-form label {
@@ -242,13 +242,13 @@
   align-items: center;
   gap: 14px;
   padding: 13px 14px;
-  border: 1px solid #d8e5dc;
+  border: 1px solid var(--rq-border);
   border-radius: 10px;
 }
 
 .rule-list article.inactive {
   opacity: .65;
-  background: #f4f5f4;
+  background: var(--rq-surface-2);
 }
 
 .rule-list div,
@@ -302,13 +302,13 @@
 }
 
 .thresholds > div.invalid-threshold {
-  border-left: 3px solid #d92d20;
-  background: #fef3f2;
+  border-left: 3px solid var(--rq-critical);
+  background: var(--rq-critical-soft);
 }
 
 .thresholds .threshold-error {
   grid-column: 2 / -1;
-  color: #b42318;
+  color: var(--rq-critical-strong);
   font-size: 12px;
   font-weight: 700;
 }
