@@ -51,4 +51,21 @@ describe('FloorPlanRemoteService draft synchronization', () => {
     await expect(firstValueFrom(service.syncDraft({ state: layout, baseEtag: '"1"' }))).resolves.toEqual(layout);
     expect(put).not.toHaveBeenCalled();
   });
+
+  it('rejects an unexpected layout instead of marking the floor as synchronized', async () => {
+    const get = vi.fn(() => of(response({ ...layout, floorLabel: 'Another floor' }, '"2"')));
+    const service = new FloorPlanRemoteService({ get } as never, api);
+    await expect(firstValueFrom(service.load('building', 'Level 1')))
+      .rejects.toMatchObject({ code: 'FLOOR_PLAN_UNCONFIRMED' });
+    expect(service.versionFor('building', 'Level 1')).toBeUndefined();
+  });
+
+  it('keeps the original version when a write does not confirm the draft', async () => {
+    const get = vi.fn(() => of(response(previous, '"1"')));
+    const put = vi.fn(() => of(response(previous, '"2"')));
+    const service = new FloorPlanRemoteService({ get, put } as never, api);
+    await expect(firstValueFrom(service.syncDraft({ state: layout, baseEtag: '"1"' })))
+      .rejects.toMatchObject({ code: 'FLOOR_PLAN_UNCONFIRMED' });
+    expect(service.versionFor('building', 'Level 1')).toBe('"1"');
+  });
 });

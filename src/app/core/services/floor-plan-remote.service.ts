@@ -22,11 +22,11 @@ export class FloorPlanRemoteService {
     const key = this.key(buildingId, floorLabel);
     return this.http.get<FloorPlanRemoteResource>(this.url(buildingId, floorLabel), { observe: 'response' }).pipe(
       map((response) => {
+        const layout = this.confirmLayout(response.body, buildingId, floorLabel);
         const etag = response.headers.get('ETag');
         if (etag) this.etags.set(key, etag);
         else this.etags.delete(key);
-        if (!response.body) throw new Error('The Floor Plans API returned an empty response.');
-        return response.body.layout;
+        return layout;
       }),
       catchError((error) => {
         const mapped = mapHttpError(error);
@@ -68,13 +68,29 @@ export class FloorPlanRemoteService {
       { headers, observe: 'response' },
     ).pipe(
       map((response) => {
+        const layout = this.confirmLayout(response.body, state.buildingId, state.floorLabel, state.updatedAt);
         const nextEtag = response.headers.get('ETag');
         if (nextEtag) this.etags.set(key, nextEtag);
-        if (!response.body) throw new Error('The Floor Plans API returned an empty response.');
-        return response.body.layout;
+        else this.etags.delete(key);
+        return layout;
       }),
       catchError((error) => throwError(() => mapHttpError(error))),
     );
+  }
+
+  private confirmLayout(
+    resource: FloorPlanRemoteResource | null, buildingId: string, floorLabel: string, draftTimestamp?: string,
+  ): StoredFloorPlan {
+    const layout = resource?.layout;
+    if (!layout || layout.version !== 1 || layout.buildingId !== buildingId || layout.floorLabel !== floorLabel ||
+        !Array.isArray(layout.elements) || !Array.isArray(layout.spaces) || !Array.isArray(layout.devices) ||
+        (draftTimestamp !== undefined && layout.updatedAt !== draftTimestamp)) {
+      throw {
+        status: 502, code: 'FLOOR_PLAN_UNCONFIRMED',
+        message: 'The server did not return the expected floor plan.', fieldErrors: [],
+      } satisfies ApiError;
+    }
+    return layout;
   }
 
   private url(buildingId: string, floorLabel: string): string {

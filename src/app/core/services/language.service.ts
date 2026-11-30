@@ -72,6 +72,7 @@ const UI_ES: Record<string, string> = {
   'Drop the device within the floor plan.': 'Suelta el dispositivo dentro del plano.',
   'Floor plan available only in this browser; save again to synchronize it.': 'Plano guardado en este navegador. Vuelve a guardarlo para sincronizarlo.',
   'The remote version could not be verified; current data was not replaced.': 'No se pudo verificar la versión remota. Se conservaron los datos actuales.',
+  'Showing a local draft with changes pending synchronization.': 'Se muestra un borrador local con cambios pendientes de sincronización.',
   'Register device': 'Registrar dispositivo',
   'Select device': 'Seleccionar dispositivo',
   'Register new': 'Registrar nuevo',

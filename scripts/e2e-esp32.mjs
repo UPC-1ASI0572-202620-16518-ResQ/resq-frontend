@@ -30,6 +30,7 @@ const label = 'Level 1';
 const buildingPath = '/api/v1/buildings/' + IDs.building;
 const planPath = buildingPath + '/floors/' + encodeURIComponent(label) + '/plan';
 const editorPath = '/buildings/' + IDs.building + '/floors/' + IDs.floor + '/editor';
+const monitoringPath = '/monitoring/' + IDs.building + '/floors/' + IDs.floor;
 const devicePath = '/api/v1/devices';
 const expectedCapabilities = [
   ['TEMPERATURE_C', 'C'], ['HUMIDITY', 'PERCENT'], ['GAS_ADC', 'ADC'],
@@ -175,7 +176,14 @@ try {
   const page = await context.newPage();
   page.setDefaultTimeout(12_000);
   const pageErrors = [];
+  const consoleErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
+  page.on('console', message => {
+    if (message.type() !== 'error') return;
+    const expectedMockFailure = message.location().url.startsWith(api + '/api/v1/') &&
+      /Failed to load resource.*(404|409|500)/.test(message.text());
+    if (!expectedMockFailure) consoleErrors.push(message.text());
+  });
   async function screenshot(name) {
     if (evidence) await page.screenshot({ path: resolve(evidence, name + '.png'), animations: 'disabled' });
   }
@@ -257,7 +265,9 @@ try {
   await screenshot('06-positioned');
   await button('Save Floor Plan').click();
   await button('Retry plan sync').waitFor();
-  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.goto(url + monitoringPath, { waitUntil: 'domcontentloaded' });
+  await text('Showing a local draft with changes pending synchronization.').waitFor();
+  await page.goto(url + editorPath, { waitUntil: 'domcontentloaded' });
   await button('Retry plan sync').click();
   await text('Floor plan synchronized with the server.').waitFor();
   assert.equal(planWrites, 2);
@@ -351,7 +361,6 @@ try {
   assert.equal(await page.getByRole('dialog').getByRole('button', { name: 'Registrar dispositivo' }).isDisabled(), true);
   noZones = false;
   zoneDisabled = false;
-  const monitoringPath = '/monitoring/' + IDs.building + '/floors/' + IDs.floor;
   await page.goto(url + monitoringPath, { waitUntil: 'domcontentloaded' });
   await page.getByRole('heading', { name: 'Monitoreo de pisos', exact: true }).waitFor();
   await page.evaluate(() => localStorage.setItem('resq-language', 'en'));
@@ -359,6 +368,7 @@ try {
   await page.getByRole('heading', { name: 'Floor Monitoring', exact: true }).waitFor();
   assert.deepEqual(unexpectedWrites, []);
   assert.deepEqual(pageErrors, []);
+  assert.deepEqual(consoleErrors, []);
   console.log('ESP32 browser scenario passed (all API responses mocked).');
 } finally {
   await browser.close();
