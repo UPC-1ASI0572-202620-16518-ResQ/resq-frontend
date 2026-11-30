@@ -1,4 +1,6 @@
+import { DEPLOYED_API_BASE_URL } from './api-origin';
+
 export const environment = {
   production: true,
-  apiBaseUrl: 'https://resq-api-79xy.onrender.com',
+  apiBaseUrl: DEPLOYED_API_BASE_URL,
 } as const;

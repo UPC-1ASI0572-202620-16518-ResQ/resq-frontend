@@ -2,15 +2,15 @@
 
 This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.2.0.
 
-## Development server
+## Local development with the deployed API
 
 To start a local development server, run:
 
 ```bash
-ng serve
+npm start -- --configuration development --host localhost --port 4200
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+Open [http://localhost:4200/login](http://localhost:4200/login) and sign in with your ResQ account. Development and production builds use [the deployed Render API](https://resq-api-79xy.onrender.com) directly over HTTPS. Actions performed after signing in use the real API. The `qa` configuration is reserved for isolated tests.
 
 ## Register an ESP32 from a floor plan
 
@@ -56,10 +56,10 @@ ng test
 
 ## Running end-to-end tests
 
-The ESP32 browser scenario runs against the development server and intercepts every API call. Start the server:
+The ESP32 browser scenario runs against the explicit QA configuration and intercepts every API call. Start the server:
 
 ```bash
-node node_modules/@angular/cli/bin/ng.js serve --configuration development --host 127.0.0.1 --port 4308
+node node_modules/@angular/cli/bin/ng.js serve --configuration qa --host 127.0.0.1 --port 4308
 ```
 
 Run the following in another terminal with Playwright available:
