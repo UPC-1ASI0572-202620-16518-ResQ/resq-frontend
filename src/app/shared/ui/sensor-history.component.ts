@@ -36,20 +36,20 @@ import { LineChartComponent } from './ui.components';
       label {
         display: grid;
         gap: 6px;
-        color: #667085;
+        color: var(--rq-muted);
         font-size: 12px;
         margin-bottom: 14px;
       }
       select {
-        border: 1px solid #d0d5dd;
+        border: 1px solid var(--rq-border-strong);
         border-radius: 8px;
         min-height: 38px;
         background: white;
-        color: #344054;
+        color: var(--rq-text-2);
         max-width: 100%;
       }
       p {
-        color: #667085;
+        color: var(--rq-muted);
         font-size: 12px;
       }
     `,

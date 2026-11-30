@@ -39,11 +39,11 @@ import {
     `
       .activity {
         background: white;
-        border: 1px solid #e4e7ec;
+        border: 1px solid var(--rq-border);
         border-radius: 12px;
         padding: 18px;
         margin: 16px 0;
-        color: #344054;
+        color: var(--rq-text-2);
       }
       .activity h3 {
         margin: 0;
@@ -51,7 +51,7 @@ import {
       }
       .activity small {
         display: block;
-        color: #667085;
+        color: var(--rq-muted);
         font-size: 12px;
       }
       .activity a {
@@ -59,7 +59,7 @@ import {
         justify-content: space-between;
         gap: 12px;
         padding: 12px 0;
-        border-bottom: 1px solid #eaecf0;
+        border-bottom: 1px solid var(--rq-border);
         text-decoration: none;
         color: inherit;
       }
@@ -71,7 +71,7 @@ import {
       }
       .activity p {
         font-size: 12px;
-        color: #667085;
+        color: var(--rq-muted);
       }
     `,
   ],
