@@ -456,6 +456,11 @@
   width: 100%;
   color: var(--rq-primary);
 }
+.esp32-quick-action {
+  margin-bottom: 12px;
+  background: var(--rq-primary-soft);
+  color: var(--rq-primary-strong);
+}
 .properties-backdrop {
   position: fixed;
   inset: 0;

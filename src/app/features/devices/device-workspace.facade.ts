@@ -1,5 +1,5 @@
 import { Inject, Injectable, computed, signal } from '@angular/core';
-import { Observable, catchError, finalize, forkJoin, map, of, switchMap, tap, throwError } from 'rxjs';
+import { Observable, catchError, expand, finalize, forkJoin, map, of, reduce, switchMap, tap, throwError, EMPTY } from 'rxjs';
 import { ApiError, isApiError } from '../../core/api/api-error';
 import { BuildingStoreService } from '../../core/services/building-store.service';
 import { mapWorkspaceDeviceToPresentation } from './device-legacy.mapper';
@@ -311,6 +311,42 @@ export class DeviceWorkspaceFacade {
 
   registerDevice(resource: RegisterDeviceResourceDto): Observable<VersionedDeviceCatalogRecord> {
     return this.devices.registerDevice(resource);
+  }
+
+  loadPlanDevices(buildingId: string): Observable<void> {
+    const fetch = (page: number) => this.devices.loadDevices({ buildingId }, { page, size: 100 });
+    return fetch(0).pipe(
+      expand(result => result.page + 1 < result.totalPages ? fetch(result.page + 1) : EMPTY),
+      reduce((devices, result) => [...devices, ...result.items], [] as DeviceCatalogRecord[]),
+      map(devices => {
+        const prior = this.buildingProjection.devices();
+        const rows = new Map(this.rowsState().map(row => [row.catalog.id, row]));
+        this.buildingProjection.replaceDevices([
+          ...prior.filter(device => device.assignment.buildingId !== buildingId),
+          ...devices.map(device => this.planDevice(device, rows.get(device.id))),
+        ]);
+      }),
+    );
+  }
+
+  projectPlanDevice(record: VersionedDeviceCatalogRecord): void {
+    const prior = this.buildingProjection.devices();
+    const row = this.rowsState().find(item => item.catalog.id === record.device.id);
+    this.buildingProjection.replaceDevices([
+      ...prior.filter(device => device.id !== record.device.id),
+      this.planDevice(record.device, row),
+    ]);
+  }
+
+  private planDevice(device: DeviceCatalogRecord, prior?: DeviceWorkspaceRow) {
+    const sameAssignment = prior?.catalog.assignment.zoneId === device.assignment.zoneId &&
+      prior?.catalog.assignment.buildingId === device.assignment.buildingId;
+    return mapWorkspaceDeviceToPresentation(this.toRow(
+      device, this.buildingsState(),
+      sameAssignment ? prior?.monitoring : undefined,
+      sameAssignment ? prior?.connection : undefined,
+      sameAssignment ? prior?.latestMeasurement : undefined,
+    ));
   }
 
   findByExternalReference(reference: ExternalDeviceReferenceQuery) {

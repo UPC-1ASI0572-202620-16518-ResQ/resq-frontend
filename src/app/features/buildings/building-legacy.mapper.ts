@@ -68,6 +68,7 @@ function mapZone(zone: ZoneCatalogRecord, alerts: AlertWorkspaceRow[]): Space {
     floorId: '',
     buildingId: zone.buildingId,
     name: zone.name,
+    availableForAssignment: zone.availableForAssignment,
     roomNumber: zone.zoneCode,
     type: 'Other',
     sensitivity: 'Normal',

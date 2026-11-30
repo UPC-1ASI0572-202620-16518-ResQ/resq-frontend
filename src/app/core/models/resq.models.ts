@@ -361,6 +361,7 @@ export interface Space {
   floorId: string;
   buildingId: string;
   name: string;
+  availableForAssignment?: boolean;
   roomNumber?: string;
   type: SpaceType;
   sensitivity: SensitivityLevel;

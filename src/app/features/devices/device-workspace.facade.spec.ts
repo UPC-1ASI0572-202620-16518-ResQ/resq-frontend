@@ -103,13 +103,23 @@ describe('DeviceWorkspaceFacade ESP32 onboarding', () => {
     expect(setAdministrativeStatus).toHaveBeenCalledExactlyOnceWith(record, { administrativeStatus: 'ACTIVE' });
     expect(loadDevice).toHaveBeenCalledExactlyOnceWith(record.device.id);
   });
+
+  it('loads all catalog pages for a building before restoring device positions', async () => {
+    const loadDevices = vi.fn().mockReturnValueOnce(of({ ...page([record.device]), totalPages: 2 }))
+      .mockReturnValueOnce(of({ ...page([{ ...record.device, id: 'page-two' }]), page: 1, totalPages: 2 }));
+    const projection = new BuildingStoreService();
+    const facade = createFacade({}, { loadDevices }, projection);
+    await firstValueFrom(facade.loadPlanDevices('building-1'));
+    expect(loadDevices).toHaveBeenNthCalledWith(2, { buildingId: 'building-1' }, { page: 1, size: 100 });
+    expect(projection.devices().map(device => device.id)).toEqual([record.device.id, 'page-two']);
+  });
 });
 
 function createFacade(options: {
   getDeviceStatus?: () => Observable<DeviceMonitoringState | undefined>;
   history?: MonitoringMeasurement[];
   alertsFail?: boolean;
-}, overrides: Record<string, unknown> = {}): DeviceWorkspaceFacade {
+}, overrides: Record<string, unknown> = {}, projection = new BuildingStoreService()): DeviceWorkspaceFacade {
   const device = catalogDevice();
   const devices = {
     loadDevices: vi.fn(() => of(page([device]))),
@@ -136,7 +146,7 @@ function createFacade(options: {
     connectivity as never,
     alerts as never,
     risk as never,
-    new BuildingStoreService(),
+    projection,
   );
 }
 
