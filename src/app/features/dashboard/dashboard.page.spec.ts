@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { AnalyticsWorkspaceFacade } from '../analytics/analytics-workspace.facade';
 import { DashboardPage } from './dashboard.page';
+import { ZoneThresholdsService } from '../../shared/sensors/zone-thresholds.service';
 
 describe('DashboardPage monitoring refresh', () => {
   afterEach(() => {
@@ -14,7 +15,10 @@ describe('DashboardPage monitoring refresh', () => {
     vi.useFakeTimers();
     const analytics = analyticsStub();
     const injector = createEnvironmentInjector(
-      [{ provide: AnalyticsWorkspaceFacade, useValue: analytics }],
+      [
+        { provide: AnalyticsWorkspaceFacade, useValue: analytics },
+        { provide: ZoneThresholdsService, useValue: { rulesFor: () => [] } },
+      ],
       TestBed.inject(EnvironmentInjector),
     );
     const dashboard = runInInjectionContext(injector, () => new DashboardPage());

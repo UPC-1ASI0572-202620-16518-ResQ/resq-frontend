@@ -1,110 +1,226 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
+import { MatIconModule } from '@angular/material/icon';
 import { EMPTY, catchError, exhaustMap, timer } from 'rxjs';
-import { BarChartComponent, DoughnutChartComponent, EmptyStateComponent, KpiCardComponent, LineChartComponent, StatusBadgeComponent } from '../../shared/ui/ui.components';
-import { AnalyticsWorkspaceFacade } from '../analytics/analytics-workspace.facade';
-import { ResponseActivityComponent } from '../../shared/ui/response-activity.component';
 import {
-  ENVIRONMENTAL_VARIABLES,
-  EnvironmentalVariable,
-  monitoringUnitLabel,
-  monitoringVariableLabel,
-} from '../monitoring/monitoring-presentation';
+  ChartThreshold,
+  DoughnutChartComponent,
+  EmptyStateComponent,
+  KpiCardComponent,
+  LineChartComponent,
+  StatusBadgeComponent,
+} from '../../shared/ui/ui.components';
+import { AnalyticsWorkspaceFacade } from '../analytics/analytics-workspace.facade';
+import { SensorBoardComponent } from '../../shared/sensors/sensor-board.component';
+import { ZoneThresholdsService } from '../../shared/sensors/zone-thresholds.service';
+import {
+  latestByVariable,
+  normalizeVariable,
+  relativeTime,
+  seriesFor,
+  thresholdsFor,
+} from '../../shared/sensors/sensor-insight';
+import { monitoringUnitLabel, monitoringVariableLabel } from '../monitoring/monitoring-presentation';
+import { DeviceWorkspaceRow } from '../devices/device-workspace.facade';
+
+type TrendWindow = '1h' | '24h' | '7d';
+type TrendVariable = 'TEMPERATURE_C' | 'HUMIDITY' | 'GAS_ADC';
+
+const SEVERITY_RANK: Record<string, number> = { CRITICAL: 0, WARNING: 1, INFO: 2 };
 
 @Component({
   selector: 'resq-dashboard-page',
   standalone: true,
-  imports: [RouterLink, KpiCardComponent, DoughnutChartComponent, LineChartComponent, BarChartComponent, StatusBadgeComponent, ResponseActivityComponent, EmptyStateComponent],
+  imports: [RouterLink, MatIconModule, KpiCardComponent, DoughnutChartComponent, LineChartComponent, StatusBadgeComponent, EmptyStateComponent, SensorBoardComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `
-    <section class="kpis"><resq-kpi-card icon="apartment" [value]="analytics.buildings().length" label="Buildings Monitored"/><resq-kpi-card icon="sensors" [value]="activeDevices()" label="Connected Devices" tone="green"/><resq-kpi-card icon="warning_amber" [value]="recentAlertCount()" label="Active Alerts" tone="red"/><resq-kpi-card icon="grid_view" [value]="criticalSpaces()" label="Critical Spaces" tone="red"/></section>
-    @if (analytics.partialErrors().length) {
-      <section class="partial-errors" role="status"><b>Datos parciales</b><span>{{ partialErrorMessage() }}</span></section>
-    }
-    <resq-response-activity/>
-    <section class="hero-grid">
-      <article class="card environmental"><div class="card-head"><div><h2>Environmental Overview</h2><p>Historical measurements stored by Monitoring</p></div></div><div class="metric-tabs">@for(metric of environmentalMetrics;track metric.value){<button type="button" [class.active]="environmentalMetric()===metric.value" (click)="environmentalMetric.set(metric.value)">{{metric.label}}</button>}<div><b>{{environmentalAverage()}} {{environmentalUnit()}}</b><small>Average</small></div><div><b>{{environmentalMinimum()}} {{environmentalUnit()}}</b><small>Minimum</small></div><div><b>{{environmentalMaximum()}} {{environmentalUnit()}}</b><small>Maximum</small></div></div>@if(environmentalReadings().length){<resq-line-chart [labels]="environmentalLabels()" [values]="environmentalValues()" [datasetLabel]="environmentalLabel()" [unit]="environmentalUnit()"/>}@else{<resq-empty-state title="No stored measurements" [message]="'Monitoring has no '+environmentalLabel().toLowerCase()+' readings for registered devices.'"/>}</article>
-      <article class="card risk"><div class="card-head"><div><h2>Risk Distribution</h2><p>Current zone status</p></div><a routerLink="/spaces">View spaces →</a></div><div class="risk-chart"><div class="ring"><span><b>{{totalZones()}}</b>Spaces</span></div><ul>@for(status of riskStatuses;track status){<li><i [class]="status.toLowerCase()"></i><span>{{status}}</span><b>{{spaceStatusCount(status)}}</b><em>{{spaceStatusPercent(status)}}%</em></li>}</ul></div></article>
-    </section>
-    <section class="lower-grid">
-      <article class="card"><div class="card-head"><div><h2>Active Alerts</h2><p>Latest classified risks</p></div><a routerLink="/alerts">View all →</a></div><div class="feed">@for(alert of alerts();track alert.id){<a [routerLink]="'/alerts/'+alert.id"><span class="alert-icon">!</span><div><b>{{alert.title}}</b><small>{{alert.location.zoneName}} · {{alert.severity}}</small></div><time>{{minutesAgo(alert.generatedAt)}} min</time></a>}</div></article>
-      <article class="card device-card"><div class="card-head"><div><h2>Device Status</h2><p>Fleet connectivity</p></div><span>Total: {{analytics.devices().length}}</span></div><div class="device-content"><resq-doughnut-chart [values]="deviceStatusValues()" [centerValue]="analytics.devices().length" centerLabel="Devices"/><ul>@for(status of deviceStatuses;track status){<li><i [class]="status.toLowerCase()"></i>{{status}} <b>{{deviceStatusCount(status)}}</b><em>{{deviceStatusPercent(status)}}%</em></li>}</ul></div></article>
-      <article class="card"><div class="card-head"><div><h2>Recent Incidents</h2><p>Response activity</p></div><a routerLink="/incidents">View all →</a></div><div class="incident-list">@for(incident of incidents();track incident.incident.incidentId){<a [routerLink]="'/incidents/'+incident.incident.incidentId"><div><b>{{incident.title}}</b><small>{{incident.incident.incidentId}} · {{incident.location.zoneName}}</small></div><resq-status-badge [status]="incident.incident.status"/></a>}</div></article>
-    </section>
-    <section class="insights-head"><div><h2>Operational Analytics</h2><p>Trends from alerts, incidents and monitored zones</p></div><div class="period">@for(item of periods;track item.value){<button type="button" [class.active]="period()===item.value" (click)="period.set(item.value)">{{item.label}}</button>}</div></section>
-    <section class="analytics-grid">
-      <article class="card wide"><div class="card-head"><div><h2>Alerts Over Time</h2><p>Alert & Response read model for the selected period</p></div></div><resq-line-chart [labels]="alertTimeLabels()" [values]="alertTimeValues()" datasetLabel="Alerts"/></article>
-      <article class="card"><div class="card-head"><div><h2>Most Affected Zones</h2><p>Alerts grouped by Building Management zone</p></div></div><resq-bar-chart [labels]="affectedZoneLabels()" [values]="affectedZoneValues()" color="#f04438"/></article>
-      <article class="card"><div class="card-head"><div><h2>Incidents Over Time</h2><p>Incidents created in the selected period</p></div></div><resq-bar-chart [labels]="incidentTimeLabels()" [values]="incidentTimeValues()"/></article>
-      <article class="card wide"><div class="card-head"><div><h2>Resolution Performance</h2><p>Observed Incident Management durations</p></div></div><div class="performance"><div><span>Resolved incidents</span><b>{{resolvedCount()}}</b><em [style.--w]="resolutionWidth(resolvedCount())"></em></div><div><span>In progress</span><b>{{inProgressCount()}}</b><em [style.--w]="resolutionWidth(inProgressCount())"></em></div><div><span>Active</span><b>{{activeCount()}}</b><em [style.--w]="resolutionWidth(activeCount())"></em></div></div></article>
-    </section>
-  `,
-  styleUrls: ['./dashboard.page.scss', './dashboard.analytics.scss'],
+  templateUrl: './dashboard.page.html',
+  styleUrls: ['./dashboard.page.scss'],
 })
 export class DashboardPage implements OnInit {
   readonly analytics = inject(AnalyticsWorkspaceFacade);
+  private readonly zoneThresholds = inject(ZoneThresholdsService);
   private readonly destroyRef = inject(DestroyRef);
-  readonly alerts = computed(() => this.analytics.alerts().slice(0, 5));
-  readonly recentAlertCount = computed(() => this.analytics.alerts().filter((item) => item.status === 'ACTIVE').length);
-  readonly incidents = computed(() => this.analytics.incidents().slice(0, 4));
-  readonly period = signal<'24h' | '7d' | '30d'>('7d');
-  readonly periods = [{ value: '24h' as const, label: 'Last 24 Hours' }, { value: '7d' as const, label: 'Last 7 Days' }, { value: '30d' as const, label: 'Last 30 Days' }];
-  readonly environmentalMetric = signal<EnvironmentalVariable>('TEMPERATURE_C');
-  readonly environmentalMetrics = ENVIRONMENTAL_VARIABLES.map((value) => ({
-    value,
-    label: monitoringVariableLabel(value),
-  }));
-  readonly activeDevices = computed(() => this.analytics.devices().filter((row) => row.connection?.status === 'ONLINE').length);
-  readonly criticalSpaces = computed(() => new Set(this.analytics.alerts().filter((item) => item.status === 'ACTIVE' && item.severity.toUpperCase() === 'CRITICAL').map((item) => item.location.zoneId).filter(Boolean)).size);
+
+  /** Re-evaluated on every refresh so "x min ago" labels stay honest. */
+  readonly now = signal(Date.now());
+  readonly lastSync = signal<Date | undefined>(undefined);
+
+  /* ---------- Headline state ---------- */
+  readonly activeAlerts = computed(() => this.analytics.alerts()
+    .filter((item) => item.status === 'ACTIVE')
+    .sort((a, b) =>
+      (SEVERITY_RANK[a.severity.toUpperCase()] ?? 3) - (SEVERITY_RANK[b.severity.toUpperCase()] ?? 3)
+      || b.generatedAt.getTime() - a.generatedAt.getTime()));
+  readonly criticalAlerts = computed(() => this.activeAlerts().filter((item) => item.severity.toUpperCase() === 'CRITICAL').length);
+  readonly openIncidents = computed(() => this.analytics.incidents()
+    .filter((row) => row.incident.status === 'ACTIVE' || row.incident.status === 'IN_PROGRESS'));
+  readonly onlineDevices = computed(() => this.analytics.devices().filter((row) => row.connection?.status === 'ONLINE').length);
+  readonly offlineDevices = computed(() => this.analytics.devices().filter((row) => row.connection && row.connection.status !== 'ONLINE').length);
+  readonly weakSignalDevices = computed(() => this.analytics.devices()
+    .filter((row) => row.connection?.status === 'ONLINE' && row.connection.signalStrength !== undefined && row.connection.signalStrength < -75).length);
+  readonly unknownDevices = computed(() => this.analytics.devices().filter((row) => !row.connection).length);
   readonly totalZones = computed(() => this.analytics.buildings().reduce((total, building) => total + building.zones.length, 0));
-  readonly riskStatuses = ['Normal', 'Warning', 'Critical', 'Offline'] as const;
-  readonly deviceStatuses = ['Online', 'Warning', 'Critical', 'Offline'] as const;
-  readonly deviceStatusValues = computed(() => this.deviceStatuses.map(status => this.deviceStatusCount(status)));
-  readonly environmentalReadings = computed(() => {
-    const readings = this.analytics.measurements()
-      .filter((reading) => reading.variableType.toUpperCase() === this.environmentalMetric())
-      .sort((a, b) => a.measuredAt.getTime() - b.measuredAt.getTime());
-    const latestUnit = readings.at(-1)?.measurementValue.unit.toUpperCase();
-    return readings
-      .filter((reading) => !latestUnit || reading.measurementValue.unit.toUpperCase() === latestUnit)
-      .slice(-30);
+
+  readonly overall = computed<'critical' | 'warning' | 'normal' | 'empty'>(() => {
+    if (!this.analytics.buildings().length && !this.analytics.devices().length) return 'empty';
+    if (this.criticalAlerts() > 0) return 'critical';
+    if (this.activeAlerts().length > 0 || this.openIncidents().length > 0 || this.offlineDevices() > 0) return 'warning';
+    return 'normal';
   });
-  readonly filteredAlerts = computed(() => this.analytics.alerts().filter(item => item.generatedAt >= this.cutoff()));
-  readonly filteredIncidents = computed(() => this.analytics.incidents().filter(item => item.incident.createdAt >= this.cutoff()));
+
+  readonly headline = computed(() => {
+    switch (this.overall()) {
+      case 'critical': return 'Critical situation in progress';
+      case 'warning': return 'Some situations need attention';
+      case 'empty': return 'Your workspace is ready';
+      default: return 'All monitored spaces are normal';
+    }
+  });
+
+  readonly summary = computed(() => {
+    if (this.overall() === 'empty') return 'Register a building and its IoT devices to start monitoring.';
+    const parts: string[] = [];
+    if (this.activeAlerts().length) parts.push(`${this.activeAlerts().length} active alerts`);
+    if (this.openIncidents().length) parts.push(`${this.openIncidents().length} open incidents`);
+    if (this.offlineDevices()) parts.push(`${this.offlineDevices()} devices offline`);
+    return parts.length ? parts.join(' · ') : 'No active alerts, no open incidents and every reporting device is online.';
+  });
+
+  /* ---------- Live conditions ---------- */
+  readonly sensorDevices = computed(() => {
+    const latest = new Map<string, number>();
+    for (const item of this.analytics.measurements()) {
+      latest.set(item.deviceId, Math.max(latest.get(item.deviceId) ?? 0, item.measuredAt.getTime()));
+    }
+    return this.analytics.devices()
+      .filter((row) => latest.has(row.catalog.id) || this.measurementVariables(row).length)
+      .sort((a, b) => (latest.get(b.catalog.id) ?? 0) - (latest.get(a.catalog.id) ?? 0));
+  });
+  private readonly pickedDeviceId = signal<string | undefined>(undefined);
+  readonly selectedDevice = computed<DeviceWorkspaceRow | undefined>(() => {
+    const rows = this.sensorDevices();
+    return rows.find((row) => row.catalog.id === this.pickedDeviceId()) ?? rows[0];
+  });
+  readonly selectedMeasurements = computed(() => {
+    const id = this.selectedDevice()?.catalog.id;
+    return id ? this.analytics.measurements().filter((item) => item.deviceId === id) : [];
+  });
+  readonly selectedVariables = computed(() => {
+    const row = this.selectedDevice();
+    return row ? this.measurementVariables(row) : [];
+  });
+  readonly selectedLastReading = computed(() => {
+    const values = [...latestByVariable(this.selectedMeasurements()).values()];
+    return values.sort((a, b) => b.measuredAt.getTime() - a.measuredAt.getTime())[0]?.measuredAt;
+  });
+
+  /* ---------- Trend ---------- */
+  readonly trendWindow = signal<TrendWindow>('24h');
+  readonly trendVariable = signal<TrendVariable>('TEMPERATURE_C');
+  readonly trendWindows: Array<{ value: TrendWindow; label: string }> = [
+    { value: '1h', label: '1 h' },
+    { value: '24h', label: '24 h' },
+    { value: '7d', label: '7 d' },
+  ];
+  readonly trendVariables: Array<{ value: TrendVariable; label: string; icon: string }> = [
+    { value: 'TEMPERATURE_C', label: 'Temperature', icon: 'thermostat' },
+    { value: 'HUMIDITY', label: 'Humidity', icon: 'water_drop' },
+    { value: 'GAS_ADC', label: 'Gas', icon: 'air' },
+  ];
+  readonly trendSeries = computed(() => {
+    const hours = this.trendWindow() === '1h' ? 1 : this.trendWindow() === '24h' ? 24 : 168;
+    const from = new Date(this.now() - hours * 3_600_000);
+    return seriesFor(this.selectedMeasurements(), this.trendVariable(), from);
+  });
+  readonly trendLabels = computed(() => this.trendSeries().map((item) => this.trendWindow() === '7d'
+    ? item.measuredAt.toLocaleString([], { month: 'short', day: '2-digit', hour: '2-digit' })
+    : item.measuredAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
+  readonly trendValues = computed(() => this.trendSeries().map((item) => item.measurementValue.value));
+  readonly trendUnit = computed(() => {
+    const item = this.trendSeries().at(-1);
+    return item ? monitoringUnitLabel(item.variableType, item.measurementValue.unit) : '';
+  });
+  readonly trendLabel = computed(() => monitoringVariableLabel(this.trendVariable()));
+  readonly trendThresholds = computed<ChartThreshold[]>(() => {
+    const thresholds = thresholdsFor(this.trendVariable(), this.zoneThresholds.rulesFor(this.selectedDevice()?.location.zoneId));
+    const items: ChartThreshold[] = [];
+    if (thresholds.warning !== undefined) items.push({ label: 'Caution', value: thresholds.warning, tone: 'warning' });
+    if (thresholds.critical !== undefined) items.push({ label: 'Danger', value: thresholds.critical, tone: 'critical' });
+    return items;
+  });
+  readonly trendStats = computed(() => {
+    const values = this.trendValues();
+    if (!values.length) return undefined;
+    const avg = values.reduce((sum, value) => sum + value, 0) / values.length;
+    const digits = this.trendVariable() === 'GAS_ADC' ? 0 : 1;
+    return {
+      min: Math.min(...values).toFixed(digits),
+      avg: avg.toFixed(digits),
+      max: Math.max(...values).toFixed(digits),
+      count: values.length,
+    };
+  });
+
+  /* ---------- Buildings & incidents ---------- */
+  readonly buildingHealth = computed(() => this.analytics.buildings().map((building) => {
+    const alerts = this.activeAlerts().filter((alert) => alert.location.buildingId === building.id);
+    const devices = this.analytics.devices().filter((row) => row.location.buildingId === building.id);
+    const online = devices.filter((row) => row.connection?.status === 'ONLINE').length;
+    const critical = alerts.some((alert) => alert.severity.toUpperCase() === 'CRITICAL');
+    const status = critical ? 'Critical' : alerts.length ? 'Warning' : 'Normal';
+    return {
+      id: building.id,
+      name: building.name,
+      code: building.buildingCode,
+      zones: building.zones.length,
+      alerts: alerts.length,
+      devices: devices.length,
+      online,
+      status,
+    };
+  }).sort((a, b) => b.alerts - a.alerts));
+
+  readonly recentIncidents = computed(() => [...this.analytics.incidents()]
+    .sort((a, b) => b.incident.createdAt.getTime() - a.incident.createdAt.getTime())
+    .slice(0, 4));
+
+  readonly fleetValues = computed(() => [
+    this.onlineDevices() - this.weakSignalDevices(),
+    this.weakSignalDevices(),
+    this.offlineDevices(),
+    this.unknownDevices(),
+  ]);
 
   ngOnInit(): void {
     timer(0, 30_000).pipe(
       exhaustMap(() => this.analytics.load().pipe(catchError(() => EMPTY))),
       takeUntilDestroyed(this.destroyRef),
-    ).subscribe();
+    ).subscribe(() => {
+      this.now.set(Date.now());
+      this.lastSync.set(new Date());
+    });
   }
-  environmentalLabels(): string[] { return this.environmentalReadings().map(item => item.measuredAt.toLocaleString([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' })); }
-  environmentalValues(): number[] { return this.environmentalReadings().map(item => item.measurementValue.value); }
-  environmentalUnit(): string { const item = this.environmentalReadings().at(-1); return item ? monitoringUnitLabel(item.variableType, item.measurementValue.unit) : ''; }
-  environmentalLabel(): string { return monitoringVariableLabel(this.environmentalMetric()); }
+
+  selectDevice(id: string): void { this.pickedDeviceId.set(id); }
+
+  ago(date: Date | undefined): string { return relativeTime(date, this.now()); }
+
   partialErrorMessage(): string { return this.analytics.partialErrors().map((issue) => issue.message).join(' '); }
-  environmentalAverage(): string { return this.stat(values => values.reduce((sum, value) => sum + value, 0) / values.length); }
-  environmentalMinimum(): string { return this.stat(values => Math.min(...values)); }
-  environmentalMaximum(): string { return this.stat(values => Math.max(...values)); }
-  spaceStatusCount(status: typeof this.riskStatuses[number]): number { const active = this.analytics.alerts().filter((item) => item.status === 'ACTIVE' && item.location.zoneId); const critical = new Set(active.filter((item) => item.severity.toUpperCase() === 'CRITICAL').map((item) => item.location.zoneId)); const warning = new Set(active.filter((item) => item.severity.toUpperCase() !== 'CRITICAL').map((item) => item.location.zoneId)); if (status === 'Critical') return critical.size; if (status === 'Warning') return [...warning].filter((id) => !critical.has(id)).length; if (status === 'Offline') return 0; return Math.max(0, this.totalZones() - new Set([...critical, ...warning]).size); }
-  spaceStatusPercent(status: typeof this.riskStatuses[number]): number { return this.percentage(this.spaceStatusCount(status), this.totalZones()); }
-  deviceStatusCount(status: typeof this.deviceStatuses[number]): number { const rows = this.analytics.devices(); if (status === 'Offline') return rows.filter((row) => row.connection?.status !== 'ONLINE').length; if (status === 'Warning') return rows.filter((row) => row.connection?.status === 'ONLINE' && row.connection.signalStrength !== undefined && row.connection.signalStrength < -75).length; if (status === 'Critical') return 0; return rows.filter((row) => row.connection?.status === 'ONLINE' && (row.connection.signalStrength === undefined || row.connection.signalStrength >= -75)).length; }
-  deviceStatusPercent(status: typeof this.deviceStatuses[number]): number { return this.percentage(this.deviceStatusCount(status), this.analytics.devices().length); }
-  minutesAgo(date: Date): number { return Math.max(1, Math.round((Date.now() - date.getTime()) / 60000)); }
-  alertTimeLabels(): string[] { return this.timeBuckets(this.filteredAlerts().map(item => item.generatedAt)).labels; }
-  alertTimeValues(): number[] { return this.timeBuckets(this.filteredAlerts().map(item => item.generatedAt)).values; }
-  incidentTimeLabels(): string[] { return this.timeBuckets(this.filteredIncidents().map(item => item.incident.createdAt)).labels; }
-  incidentTimeValues(): number[] { return this.timeBuckets(this.filteredIncidents().map(item => item.incident.createdAt)).values; }
-  affectedZoneLabels(): string[] { return this.zoneDistribution().map(item => item[0]); }
-  affectedZoneValues(): number[] { return this.zoneDistribution().map(item => item[1]); }
-  resolvedCount(): number { return this.filteredIncidents().filter(row => row.incident.status === 'RESOLVED' || row.incident.status === 'CLOSED').length; }
-  inProgressCount(): number { return this.filteredIncidents().filter(row => row.incident.status === 'IN_PROGRESS').length; }
-  activeCount(): number { return this.filteredIncidents().filter(row => row.incident.status === 'ACTIVE').length; }
-  resolutionWidth(value: number): string { return `${this.percentage(value, Math.max(1, this.filteredIncidents().length))}%`; }
-  private stat(calculate: (values: number[]) => number): string { const values = this.environmentalValues(); return values.length ? calculate(values).toFixed(1) : '—'; }
-  private percentage(value: number, total: number): number { return total ? Math.round(value / total * 100) : 0; }
-  private cutoff(): Date { const days = this.period() === '24h' ? 1 : this.period() === '7d' ? 7 : 30; return new Date(Date.now() - days * 86400000); }
-  private zoneDistribution(): Array<[string, number]> { const map = new Map<string, number>(); this.filteredAlerts().forEach(item => map.set(item.location.zoneName, (map.get(item.location.zoneName) ?? 0) + 1)); return [...map].sort((a, b) => b[1] - a[1]).slice(0, 6); }
-  private timeBuckets(dates: Date[]): { labels: string[]; values: number[] } { const map = new Map<string, number>(); dates.forEach(date => { const key = this.period() === '24h' ? date.toLocaleTimeString([], { hour: '2-digit' }) : date.toLocaleDateString([], { month: 'short', day: '2-digit' }); map.set(key, (map.get(key) ?? 0) + 1); }); const items = [...map]; return { labels: items.map(item => item[0]), values: items.map(item => item[1]) }; }
+
+  severityIcon(severity: string): string {
+    const value = severity.toUpperCase();
+    return value === 'CRITICAL' ? 'error' : value === 'WARNING' ? 'warning' : 'info';
+  }
+
+  deviceLocation(row: DeviceWorkspaceRow | undefined): string {
+    if (!row) return '';
+    return [row.location.buildingName, row.location.floorLabel, row.location.zoneName].filter(Boolean).join(' · ');
+  }
+
+  private measurementVariables(row: DeviceWorkspaceRow): string[] {
+    return row.catalog.capabilities
+      .filter((capability) => capability.kind === 'MEASUREMENT')
+      .map((capability) => normalizeVariable(capability.code));
+  }
 }

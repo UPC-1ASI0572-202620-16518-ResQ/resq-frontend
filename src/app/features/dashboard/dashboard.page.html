@@ -1,0 +1,210 @@
+<header class="page-head">
+  <div>
+    <p class="eyebrow">Operations overview</p>
+    <h1>Dashboard</h1>
+  </div>
+  <p class="sync-note">
+    <mat-icon aria-hidden="true">schedule</mat-icon>
+    @if (lastSync()) { Updated {{ ago(lastSync()) }} · refreshes every 30 s } @else { Loading data from the ResQ API… }
+  </p>
+</header>
+
+@if (analytics.partialErrors().length) {
+  <section class="notice" role="status">
+    <mat-icon aria-hidden="true">cloud_off</mat-icon>
+    <div><b>Partial data</b><span>{{ partialErrorMessage() }}</span></div>
+  </section>
+}
+
+<!-- Headline state + KPIs -->
+<section class="hero" [class]="'hero state-' + overall()" aria-live="polite">
+  <div class="hero-main">
+    <span class="hero-icon" aria-hidden="true">
+      <mat-icon>{{ overall() === 'critical' ? 'emergency_home' : overall() === 'warning' ? 'report' : overall() === 'empty' ? 'rocket_launch' : 'verified_user' }}</mat-icon>
+    </span>
+    <div>
+      <h2>{{ headline() }}</h2>
+      <p>{{ summary() }}</p>
+      <div class="hero-actions">
+        @if (activeAlerts().length) {
+          <a class="btn primary" routerLink="/alerts"><mat-icon>notifications_active</mat-icon>Review alerts</a>
+        }
+        @if (overall() === 'empty') {
+          <a class="btn primary" routerLink="/buildings/new"><mat-icon>add</mat-icon>Add Building</a>
+        } @else {
+          <a class="btn ghost" routerLink="/monitoring"><mat-icon>layers</mat-icon>Open floor monitoring</a>
+        }
+      </div>
+    </div>
+  </div>
+  <div class="kpis">
+    <resq-kpi-card icon="apartment" [value]="analytics.buildings().length" label="Buildings" [hint]="totalZones() + ' monitored spaces'" />
+    <resq-kpi-card icon="sensors" tone="cyan" [value]="onlineDevices() + ' / ' + analytics.devices().length" label="Devices online" [hint]="offlineDevices() ? offlineDevices() + ' offline' : 'All reporting'" />
+    <resq-kpi-card icon="notifications_active" [tone]="criticalAlerts() ? 'red' : activeAlerts().length ? 'amber' : 'green'" [value]="activeAlerts().length" label="Active alerts" [hint]="criticalAlerts() + ' critical'" />
+    <resq-kpi-card icon="assignment_late" [tone]="openIncidents().length ? 'amber' : 'green'" [value]="openIncidents().length" label="Open incidents" hint="Active or in progress" />
+  </div>
+</section>
+
+<!-- Live conditions -->
+<section class="card live">
+  <header class="card-head">
+    <div>
+      <h2><span class="live-dot" aria-hidden="true"></span>Live conditions</h2>
+      <p>Latest values reported by each IoT device, compared against the zone thresholds.</p>
+    </div>
+    @if (selectedDevice(); as device) {
+      <a class="link" [routerLink]="['/devices', device.catalog.id]">Device details <mat-icon>arrow_forward</mat-icon></a>
+    }
+  </header>
+
+  @if (sensorDevices().length) {
+    <div class="device-picker" role="tablist" aria-label="Select a device">
+      @for (device of sensorDevices(); track device.catalog.id) {
+        <button type="button" role="tab" [attr.aria-selected]="device.catalog.id === selectedDevice()?.catalog.id"
+          [class.on]="device.catalog.id === selectedDevice()?.catalog.id" (click)="selectDevice(device.catalog.id)">
+          <i [class]="device.connection?.status === 'ONLINE' ? 'on' : device.connection ? 'off' : 'unk'" aria-hidden="true"></i>
+          <span><b>{{ device.catalog.name }}</b><small>{{ device.location.zoneName || device.location.buildingName }}</small></span>
+        </button>
+      }
+    </div>
+    @if (selectedDevice(); as device) {
+      <p class="where">
+        <mat-icon aria-hidden="true">location_on</mat-icon>{{ deviceLocation(device) || 'Location not assigned' }}
+        <span class="sep">·</span><code>{{ device.catalog.deviceCode }}</code>
+        <span class="sep">·</span>Last reading {{ ago(selectedLastReading()) }}
+      </p>
+      <resq-sensor-board [measurements]="selectedMeasurements()" [connection]="device.connection"
+        [zoneId]="device.location.zoneId" [variables]="selectedVariables()" />
+    }
+  } @else {
+    <resq-empty-state icon="sensors_off" title="No telemetry yet"
+      message="When a registered device sends measurements to Monitoring they will appear here with live gauges." />
+  }
+</section>
+
+<div class="grid-2">
+  <!-- Attention queue -->
+  <section class="card">
+    <header class="card-head">
+      <div><h2>Needs attention</h2><p>Active alerts ordered by severity and time.</p></div>
+      <a class="link" routerLink="/alerts">All alerts <mat-icon>arrow_forward</mat-icon></a>
+    </header>
+    <ul class="queue">
+      @for (alert of activeAlerts().slice(0, 6); track alert.id) {
+        <li>
+          <a [routerLink]="['/alerts', alert.id]" [class]="'sev-' + alert.severity.toLowerCase()">
+            <span class="sev-icon"><mat-icon>{{ severityIcon(alert.severity) }}</mat-icon></span>
+            <span class="q-main">
+              <b>{{ alert.title }}</b>
+              <small><mat-icon aria-hidden="true">location_on</mat-icon>{{ alert.location.buildingName }}{{ alert.location.zoneName ? ' · ' + alert.location.zoneName : '' }}</small>
+            </span>
+            <span class="q-side">
+              <resq-status-badge [status]="alert.severity" />
+              <time [attr.datetime]="alert.generatedAt.toISOString()">{{ ago(alert.generatedAt) }}</time>
+            </span>
+          </a>
+        </li>
+      } @empty {
+        <li class="clear"><mat-icon>task_alt</mat-icon><div><b>All clear</b><span>No active alerts right now.</span></div></li>
+      }
+    </ul>
+  </section>
+
+  <!-- Trend -->
+  <section class="card">
+    <header class="card-head">
+      <div><h2>Recent trend</h2><p>{{ selectedDevice()?.catalog?.name ?? 'No device selected' }} · {{ trendLabel() }}</p></div>
+      <a class="link" routerLink="/analytics">Analytics <mat-icon>arrow_forward</mat-icon></a>
+    </header>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Variable">
+        @for (item of trendVariables; track item.value) {
+          <button type="button" [class.on]="trendVariable() === item.value" [attr.aria-pressed]="trendVariable() === item.value" (click)="trendVariable.set(item.value)">
+            <mat-icon aria-hidden="true">{{ item.icon }}</mat-icon>{{ item.label }}
+          </button>
+        }
+      </div>
+      <div class="seg" role="group" aria-label="Time window">
+        @for (item of trendWindows; track item.value) {
+          <button type="button" [class.on]="trendWindow() === item.value" [attr.aria-pressed]="trendWindow() === item.value" (click)="trendWindow.set(item.value)">{{ item.label }}</button>
+        }
+      </div>
+    </div>
+    @if (trendValues().length) {
+      <resq-line-chart [labels]="trendLabels()" [values]="trendValues()" [datasetLabel]="trendLabel()" [unit]="trendUnit()"
+        [thresholds]="trendThresholds()" color="var(--rq-live)" />
+      @if (trendStats(); as stats) {
+        <dl class="stats">
+          <div><dt>Min</dt><dd>{{ stats.min }} {{ trendUnit() }}</dd></div>
+          <div><dt>Average</dt><dd>{{ stats.avg }} {{ trendUnit() }}</dd></div>
+          <div><dt>Max</dt><dd>{{ stats.max }} {{ trendUnit() }}</dd></div>
+          <div><dt>Readings</dt><dd>{{ stats.count }}</dd></div>
+        </dl>
+      }
+    } @else {
+      <resq-empty-state icon="show_chart" title="No readings in this window" message="Choose a longer time window or another variable." />
+    }
+  </section>
+</div>
+
+<div class="grid-3">
+  <!-- Buildings -->
+  <section class="card">
+    <header class="card-head">
+      <div><h2>Buildings</h2><p>Health of each registered building.</p></div>
+      <a class="link" routerLink="/buildings">Manage <mat-icon>arrow_forward</mat-icon></a>
+    </header>
+    <ul class="buildings">
+      @for (building of buildingHealth(); track building.id) {
+        <li>
+          <a [routerLink]="['/buildings', building.id]">
+            <span class="b-icon" [class]="'b-icon ' + building.status.toLowerCase()"><mat-icon>apartment</mat-icon></span>
+            <span class="b-main"><b>{{ building.name }}</b><small>{{ building.zones }} spaces · {{ building.online }}/{{ building.devices }} devices online</small></span>
+            <resq-status-badge [status]="building.status" [label]="building.alerts ? building.alerts + ' alerts' : 'Normal'" />
+          </a>
+        </li>
+      } @empty {
+        <li class="clear"><mat-icon>domain_add</mat-icon><div><b>No buildings yet</b><span>Register a building to start.</span></div></li>
+      }
+    </ul>
+  </section>
+
+  <!-- Fleet -->
+  <section class="card">
+    <header class="card-head">
+      <div><h2>Device fleet</h2><p>Connectivity reported by the devices.</p></div>
+      <a class="link" routerLink="/devices">Devices <mat-icon>arrow_forward</mat-icon></a>
+    </header>
+    <div class="fleet">
+      <resq-doughnut-chart [labels]="['Online', 'Weak signal', 'Offline', 'No status']" [values]="fleetValues()"
+        [colors]="['var(--rq-ok)', 'var(--rq-warning)', 'var(--rq-critical)', 'var(--rq-offline)']"
+        [centerValue]="analytics.devices().length" centerLabel="Devices" />
+      <ul class="legend">
+        <li><i class="ok"></i><mat-icon>wifi</mat-icon>Online <b>{{ fleetValues()[0] }}</b></li>
+        <li><i class="warn"></i><mat-icon>network_wifi_1_bar</mat-icon>Weak signal <b>{{ fleetValues()[1] }}</b></li>
+        <li><i class="crit"></i><mat-icon>wifi_off</mat-icon>Offline <b>{{ fleetValues()[2] }}</b></li>
+        <li><i class="none"></i><mat-icon>help_outline</mat-icon>No status <b>{{ fleetValues()[3] }}</b></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- Incidents -->
+  <section class="card">
+    <header class="card-head">
+      <div><h2>Recent incidents</h2><p>Latest registered situations.</p></div>
+      <a class="link" routerLink="/incidents">All incidents <mat-icon>arrow_forward</mat-icon></a>
+    </header>
+    <ul class="incidents">
+      @for (row of recentIncidents(); track row.incident.incidentId) {
+        <li>
+          <a [routerLink]="['/incidents', row.incident.incidentId]">
+            <span class="b-main"><b>{{ row.title }}</b><small>{{ row.location.zoneName }} · {{ ago(row.incident.createdAt) }}</small></span>
+            <resq-status-badge [status]="row.incident.status" [label]="row.statusLabel" />
+          </a>
+        </li>
+      } @empty {
+        <li class="clear"><mat-icon>task_alt</mat-icon><div><b>No incidents</b><span>Nothing has been registered yet.</span></div></li>
+      }
+    </ul>
+  </section>
+</div>
