@@ -246,6 +246,14 @@ try {
   await page.mouse.up();
   const position = await marker.getAttribute('transform');
   assert.notEqual(position, 'translate(355 235)');
+  await button('Undo').click();
+  await page.waitForFunction(() => document.querySelector('svg [aria-label="ESP32 · Technical room"]')
+    ?.getAttribute('transform') === 'translate(355 235)');
+  assert.match(await marker.getAttribute('class'), /\bunknown\b/);
+  await button('Redo').click();
+  await page.waitForFunction(expected => document.querySelector('svg [aria-label="ESP32 · Technical room"]')
+    ?.getAttribute('transform') === expected, position);
+  assert.match(await marker.getAttribute('class'), /\bunknown\b/);
   await screenshot('06-positioned');
   await button('Save Floor Plan').click();
   await button('Retry plan sync').waitFor();

@@ -46,7 +46,6 @@ import { isApiError } from '../../../core/api/api-error';
 import { FloorPlanLocalStorageService } from '../../../core/services/floor-plan-local-storage.service';
 import { FloorPlanRemoteService } from '../../../core/services/floor-plan-remote.service';
 import { FloorPlanHydrationService } from '../../../core/services/floor-plan-hydration.service';
-import { SensorResponseService } from '../../../core/services/sensor-response.service';
 import { visualDevicePosition } from '../../../shared/utils/floor-plan-device.utils';
 import { visualPlacementForAssignedZone, isPointInsideVisualArea } from '../../../shared/utils/floor-plan-placement.utils';
 import { DeviceRegistrationOutcome, DeviceWorkspaceFacade, OnboardingTelemetry } from '../../devices/device-workspace.facade';
@@ -118,7 +117,6 @@ export class FloorPlanEditorPage implements OnInit {
   private readonly remotePlans = inject(FloorPlanRemoteService);
   private readonly planHydration = inject(FloorPlanHydrationService);
   private readonly snackBar = inject(MatSnackBar);
-  readonly response = inject(SensorResponseService);
   private readonly deviceWorkspace = inject(DeviceWorkspaceFacade);
   private readonly buildingWorkspace = inject(BuildingFacade);
   private readonly destroyRef = inject(DestroyRef);
@@ -1806,7 +1804,6 @@ export class FloorPlanEditorPage implements OnInit {
       }
     }
     this.store.setRules(rules);
-    this.spaces().forEach((space) => this.response.reconcile(space.id));
   }
   private updateHistoryState(): void {
     this.canUndo.set(this.undoStack.length > 0);

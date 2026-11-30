@@ -26,7 +26,6 @@ import {
 } from '../../core/models/resq.models';
 import { SpaceService } from '../../core/services/data.services';
 import { BuildingStoreService } from '../../core/services/building-store.service';
-import { SensorResponseService } from '../../core/services/sensor-response.service';
 import { SensorHistoryComponent } from '../../shared/ui/sensor-history.component';
 import { ResponseActivityComponent } from '../../shared/ui/response-activity.component';
 import {
@@ -356,10 +355,6 @@ export class SpacesPage {
             </div>
           </section>
         </div>
-        <section class="response-simulator">
-          <h3>Sensor configuration</h3>
-          <p>Telemetry simulation is unavailable while connected to the real backend.</p>
-        </section>
         <resq-response-activity [spaceId]="space()!.id" />
       }
       @if (tab() === 'Alerts') {
@@ -434,7 +429,6 @@ export class SpaceDetailPage implements OnInit {
   private readonly monitoringGateway = inject<MonitoringGateway>(MONITORING_GATEWAY);
   readonly store = inject(BuildingStoreService);
   private readonly snack = inject(MatSnackBar);
-  readonly response = inject(SensorResponseService);
   readonly alertItems = this.alertWorkspace.rows;
   readonly space = computed(() =>
     this.store.spaces().find((space) => space.id === this.route.snapshot.paramMap.get('spaceId')),
@@ -443,7 +437,6 @@ export class SpaceDetailPage implements OnInit {
   readonly activeSensitivity = signal<SensitivityLevel>('Normal');
   readonly thresholdProfiles = signal<Partial<Record<SensitivityLevel, SpaceThresholds>>>({});
   readonly metrics = ['Temperature', 'Smoke', 'Gas', 'Humidity', 'Motion'] as const;
-  readonly simulationDeviceId = signal('');
   readonly rules = signal<DetectionRuleRecord[]>([]);
   readonly rulesLoading = signal(false);
   readonly rulesError = signal('');
@@ -498,13 +491,6 @@ export class SpaceDetailPage implements OnInit {
   }
   displays() {
     return this.capabilityItems('DISPLAY');
-  }
-  simulationDevices() {
-    return (
-      this.space()?.devices.filter((device) =>
-        device.capabilities.some((capability) => capabilityCategory(capability) === 'SENSOR'),
-      ) ?? []
-    );
   }
   readonly sensitivityLevels: SensitivityLevel[] = ['Low', 'Normal', 'High', 'Custom'];
   readonly form = this.fb.nonNullable.group(
@@ -713,7 +699,6 @@ export class SpaceDetailPage implements OnInit {
       );
       return;
     }
-    this.response.reconcile(space.id);
     this.snack.open(`${sensitivity} sensitivity configuration updated.`, 'Close', {
       duration: 2500,
     });

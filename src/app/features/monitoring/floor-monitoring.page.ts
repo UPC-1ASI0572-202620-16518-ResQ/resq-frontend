@@ -151,7 +151,6 @@ export class FloorMonitoringPage {
           alert.status === 'ACTIVE' && alert.location.buildingId === this.buildingId(),
       ).length,
   );
-  readonly lastSimulation = signal('');
   private readonly analytics = inject(AnalyticsWorkspaceFacade);
   readonly zoneDevices = computed(() => this.analytics.devices()
     .filter((row) => !!this.selected() && row.location.zoneId === this.selected()!.id));
@@ -302,9 +301,5 @@ export class FloorMonitoringPage {
   }
   minutesAgo(alert: AlertWorkspaceRow): number {
     return Math.max(1, Math.round((Date.now() - alert.generatedAt.getTime()) / 60000));
-  }
-  simulateGas(value: number): void {
-    void value;
-    this.snack.open('Telemetry simulation is disabled when using the real backend.', 'Close', { duration: 3500 });
   }
 }
