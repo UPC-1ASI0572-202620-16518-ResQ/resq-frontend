@@ -19,6 +19,7 @@ import {
   KpiCardComponent,
   LineChartComponent,
   StatusBadgeComponent,
+  EmptyStateComponent,
 } from '../../shared/ui/ui.components';
 import { ThreeFloorViewerComponent } from './three-floor-viewer/three-floor-viewer.component';
 import { visualDevicePosition } from '../../shared/utils/floor-plan-device.utils';
@@ -27,6 +28,9 @@ import {
   sensorDefinitions,
 } from '../../core/models/device-domain';
 import { SensorHistoryComponent } from '../../shared/ui/sensor-history.component';
+import { SensorBoardComponent } from '../../shared/sensors/sensor-board.component';
+import { SignalBarsComponent } from '../../shared/sensors/sensor-widgets';
+import { AnalyticsWorkspaceFacade } from '../analytics/analytics-workspace.facade';
 
 @Component({
   selector: 'resq-floor-monitoring',
@@ -40,6 +44,9 @@ import { SensorHistoryComponent } from '../../shared/ui/sensor-history.component
     StatusBadgeComponent,
     ThreeFloorViewerComponent,
     SensorHistoryComponent,
+    SensorBoardComponent,
+    SignalBarsComponent,
+    EmptyStateComponent,
   ],
   templateUrl: './floor-monitoring.page.html',
   styleUrls: [
@@ -145,6 +152,24 @@ export class FloorMonitoringPage {
       ).length,
   );
   readonly lastSimulation = signal('');
+  private readonly analytics = inject(AnalyticsWorkspaceFacade);
+  readonly zoneDevices = computed(() => this.analytics.devices()
+    .filter((row) => !!this.selected() && row.location.zoneId === this.selected()!.id));
+  readonly zoneMeasurements = computed(() => {
+    const zoneId = this.selected()?.id;
+    if (!zoneId) return [];
+    const deviceIds = new Set(this.zoneDevices().map((row) => row.catalog.id));
+    return this.analytics.measurements().filter((item) => item.zoneId === zoneId || deviceIds.has(item.deviceId));
+  });
+  readonly zoneConnection = computed(() => this.zoneDevices().find((row) => row.connection)?.connection);
+  readonly zoneVariables = computed(() => [...new Set(this.zoneDevices()
+    .flatMap((row) => row.catalog.capabilities)
+    .filter((cap) => cap.kind === 'MEASUREMENT')
+    .map((cap) => cap.code.toUpperCase()))]);
+  readonly zoneAlertHistory = computed(() => this.alertItems()
+    .filter((alert) => alert.location.zoneId === this.selected()?.id)
+    .sort((a, b) => b.generatedAt.getTime() - a.generatedAt.getTime())
+    .slice(0, 8));
   readonly planLoadStatus = signal<'LOADING' | 'REMOTE' | 'LOCAL' | 'EMPTY' | 'ERROR'>('LOADING');
   readonly planLoadMessage = computed(() => ({
     LOADING: 'Checking the remote floor plan…',

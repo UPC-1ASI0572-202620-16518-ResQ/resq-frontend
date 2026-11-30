@@ -14,7 +14,7 @@ const CONTEXT_COLOR = 0xaeb9c5;
   selector: 'resq-three-floor-viewer',
   standalone: true,
   template: '<div #host class="viewer" role="application" aria-label="Interactive 3D floor view"><div #tooltip class="device-tooltip"></div></div>',
-  styles: [':host{display:block;height:clamp(440px,56vh,680px);background:linear-gradient(180deg,#f5f8fc,#e8eef5)}.viewer{position:relative;width:100%;height:100%;cursor:grab}.viewer:active{cursor:grabbing}canvas{display:block;width:100%;height:100%}.device-tooltip{display:none;position:absolute;z-index:3;max-width:240px;padding:7px 9px;border:1px solid #d0d5dd;border-radius:6px;background:#fff;color:#344054;box-shadow:0 6px 18px rgb(16 24 40 / 18%);font:600 12px/1.45 system-ui;pointer-events:none;white-space:nowrap}'],
+  styles: [':host{display:block;height:clamp(440px,56vh,680px);background:linear-gradient(180deg,#f5f8fc,#e8eef5)}.viewer{position:relative;width:100%;height:100%;cursor:grab}.viewer:active{cursor:grabbing}canvas{display:block;width:100%;height:100%}.device-tooltip{display:none;position:absolute;z-index:3;max-width:240px;padding:7px 9px;border:1px solid var(--rq-border-strong);border-radius:6px;background:#fff;color:var(--rq-text-2);box-shadow:0 6px 18px rgb(16 24 40 / 18%);font:600 12px/1.45 system-ui;pointer-events:none;white-space:nowrap}'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ThreeFloorViewerComponent implements AfterViewInit, OnChanges, OnDestroy {

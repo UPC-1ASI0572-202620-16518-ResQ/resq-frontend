@@ -78,7 +78,7 @@
                   <feDropShadow dx="0" dy="5" stdDeviation="4" flood-opacity=".2" />
                 </filter>
               </defs>
-              <rect width="1000" height="500" rx="12" fill="#eef5f0" />
+              <rect width="1000" height="500" rx="12" fill="var(--rq-surface-2)" />
               <rect width="1000" height="500" rx="12" fill="url(#monitorGrid)" opacity=".6" />
               <g class="building" [attr.transform]="'scale(' + zoom() + ')'">
                 @if (floor()!.planImageUrl) {
@@ -344,12 +344,10 @@
             <dd>
               {{ device.readings.at(-1)?.value ?? '—' }} {{ device.readings.at(-1)?.unit ?? '' }}
             </dd>
-            <dt>Battery</dt>
-            <dd>{{ device.battery }}%</dd>
             <dt>Signal</dt>
-            <dd>{{ device.signal }} dBm</dd>
+            <dd><resq-signal-bars [rssi]="device.signalStrength" /></dd>
             <dt>Last Seen</dt>
-            <dd>{{ device.lastSeen.toLocaleString() }}</dd>
+            <dd>{{ device.lastSeen.getTime() > 0 ? device.lastSeen.toLocaleString() : 'Not reported' }}</dd>
           </dl>
           <a class="space-detail-link" [routerLink]="['/spaces', device.spaceId]"
             ><mat-icon>open_in_new</mat-icon>Open assigned space</a
@@ -381,34 +379,15 @@
             }
           </nav>
           @if (detailTab() === 'Overview') {
-            <div class="readings">
-              <div>
-                <mat-icon>thermostat</mat-icon><span>Temperature</span
-                ><b>{{ currentReading('Temperature') }}</b>
-              </div>
-              <div>
-                <mat-icon>cloud</mat-icon><span>Smoke Level</span
-                ><b>{{ currentReading('Smoke') }}</b>
-              </div>
-              <div>
-                <mat-icon>air</mat-icon><span>Gas Level</span><b>{{ currentReading('Gas') }}</b>
-              </div>
-            </div>
-            <section class="risk-demo">
-              <h4>Telemetry evaluation</h4>
-              <p>
-                Configured limits: Warning {{ space.thresholds.Gas?.warning ?? '—' }} ppm · Critical
-                {{ space.thresholds.Gas?.critical ?? '—' }} ppm.
-              </p>
-              <div>
-                <button type="button" disabled>Normal · unavailable</button
-                ><button type="button" disabled>Warning · unavailable</button
-                ><button type="button" disabled>Critical · unavailable</button>
-              </div>
-              @if (lastSimulation()) {
-                <strong>{{ lastSimulation() }}</strong>
+            <div class="zone-board">
+              <p class="zone-board-note">Current conditions reported by the devices assigned to this space.</p>
+              @if (zoneMeasurements().length || zoneDevices().length) {
+                <resq-sensor-board [measurements]="zoneMeasurements()" [connection]="zoneConnection()"
+                  [zoneId]="space.id" [variables]="zoneVariables()" [compact]="true" />
+              } @else {
+                <resq-empty-state icon="sensors_off" title="No telemetry for this space" message="Assign a device to this space to see live conditions." />
               }
-            </section>
+            </div>
             <div class="details-chart">
               <h4>Environmental Readings (Last 24 Hours)</h4>
               <resq-sensor-history [devices]="space.devices" />
@@ -444,9 +423,17 @@
           }
           @if (detailTab() === 'History') {
             <div class="timeline">
-              <h4>Risk history</h4>
-              <p><i class="critical"></i><b>14:32</b> Critical <small>Threshold crossed</small></p>
-              <p><i class="normal"></i><b>13:48</b> Normal <small>All readings in range</small></p>
+              <h4>Alert history</h4>
+              @for (alert of zoneAlertHistory(); track alert.id) {
+                <a [routerLink]="['/alerts', alert.id]">
+                  <i [class]="alert.status === 'ACTIVE' ? alert.severity.toLowerCase() : 'normal'"></i>
+                  <b>{{ alert.generatedAt.toLocaleString([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' }) }}</b>
+                  {{ alert.title }}
+                  <small>{{ alert.status === 'ACTIVE' ? alert.severity : 'Cleared' }}</small>
+                </a>
+              } @empty {
+                <p class="muted">No alerts have been recorded for this space.</p>
+              }
             </div>
           }
         } @else {

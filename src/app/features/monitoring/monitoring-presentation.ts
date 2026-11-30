@@ -5,12 +5,12 @@ export const ENVIRONMENTAL_VARIABLES = ['TEMPERATURE_C', 'HUMIDITY', 'GAS_ADC'] 
 export type EnvironmentalVariable = typeof ENVIRONMENTAL_VARIABLES[number];
 
 const VARIABLE_LABELS: Record<string, string> = {
-  ALERT_FLAG: 'Bandera del firmware',
+  ALERT_FLAG: 'Firmware alarm flag',
   GAS_ADC: 'Gas MQ-2',
-  HUMIDITY: 'Humedad',
-  MOTION: 'Movimiento PIR',
-  TEMPERATURE_C: 'Temperatura',
-  WIFI_RSSI: 'Intensidad Wi-Fi',
+  HUMIDITY: 'Humidity',
+  MOTION: 'PIR motion',
+  TEMPERATURE_C: 'Temperature',
+  WIFI_RSSI: 'Wi-Fi signal',
 };
 
 const EXPECTED_UNITS: Partial<Record<string, string>> = {
@@ -44,13 +44,13 @@ export function monitoringUnitLabel(variableType: string, unit: string): string 
 }
 
 export function monitoringValueLabel(variableType: string, value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return 'Sin lectura';
+  if (value === null || !Number.isFinite(value)) return 'No reading';
 
   switch (normalize(variableType)) {
     case 'ALERT_FLAG':
-      return value === 1 ? 'Activa' : value === 0 ? 'Normal' : 'Lectura no válida';
+      return value === 1 ? 'Active' : value === 0 ? 'Normal' : 'Invalid reading';
     case 'MOTION':
-      return value === 1 ? 'Detectado' : value === 0 ? 'Sin movimiento' : 'Lectura no válida';
+      return value === 1 ? 'Detected' : value === 0 ? 'No motion' : 'Invalid reading';
     case 'HUMIDITY':
     case 'TEMPERATURE_C':
       return value.toFixed(1);

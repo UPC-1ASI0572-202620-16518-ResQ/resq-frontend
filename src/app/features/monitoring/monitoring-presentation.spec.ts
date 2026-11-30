@@ -10,12 +10,12 @@ import {
 
 describe('Monitoring presentation', () => {
   it('maps the six ESP32 variables and their real units', () => {
-    expect(monitoringVariableLabel('TEMPERATURE_C')).toBe('Temperatura');
-    expect(monitoringVariableLabel('HUMIDITY')).toBe('Humedad');
+    expect(monitoringVariableLabel('TEMPERATURE_C')).toBe('Temperature');
+    expect(monitoringVariableLabel('HUMIDITY')).toBe('Humidity');
     expect(monitoringVariableLabel('GAS_ADC')).toBe('Gas MQ-2');
-    expect(monitoringVariableLabel('WIFI_RSSI')).toBe('Intensidad Wi-Fi');
-    expect(monitoringVariableLabel('MOTION')).toBe('Movimiento PIR');
-    expect(monitoringVariableLabel('ALERT_FLAG')).toBe('Bandera del firmware');
+    expect(monitoringVariableLabel('WIFI_RSSI')).toBe('Wi-Fi signal');
+    expect(monitoringVariableLabel('MOTION')).toBe('PIR motion');
+    expect(monitoringVariableLabel('ALERT_FLAG')).toBe('Firmware alarm flag');
     expect(monitoringUnitLabel('TEMPERATURE_C', 'C')).toBe('°C');
     expect(monitoringUnitLabel('HUMIDITY', 'PERCENT')).toBe('%');
     expect(monitoringUnitLabel('GAS_ADC', 'ADC')).toBe('ADC');
@@ -25,10 +25,10 @@ describe('Monitoring presentation', () => {
   });
 
   it('does not confuse zero with a missing value', () => {
-    expect(monitoringValueLabel('MOTION', 0)).toBe('Sin movimiento');
+    expect(monitoringValueLabel('MOTION', 0)).toBe('No motion');
     expect(monitoringValueLabel('ALERT_FLAG', 0)).toBe('Normal');
     expect(monitoringValueLabel('GAS_ADC', 0)).toBe('0');
-    expect(monitoringValueLabel('MOTION', null)).toBe('Sin lectura');
+    expect(monitoringValueLabel('MOTION', null)).toBe('No reading');
   });
 
   it('keeps the newest stored measurement for every variable', () => {
