@@ -1,0 +1,179 @@
+<header class="page-head">
+  <div>
+    <p class="eyebrow">Trends & decisions</p>
+    <h1>Analytics</h1>
+    <p class="sub">Historical measurements, alerts and incidents for the selected period.</p>
+  </div>
+  <button type="button" class="btn" (click)="exportCsv()" [disabled]="!series().length">
+    <mat-icon>download</mat-icon>Export CSV
+  </button>
+</header>
+
+<!-- Filters: one row, always visible -->
+<section class="filters" aria-label="Filters">
+  <div class="seg" role="group" aria-label="Time period">
+    @for (item of periods; track item.value) {
+      <button type="button" [class.on]="period() === item.value" [attr.aria-pressed]="period() === item.value" (click)="setPeriod(item.value)">{{ item.label }}</button>
+    }
+  </div>
+  @if (period() === 'custom') {
+    <label class="field"><span>From</span><input type="datetime-local" [ngModel]="customFrom()" (ngModelChange)="customFrom.set($event)" /></label>
+    <label class="field"><span>To</span><input type="datetime-local" [ngModel]="customTo()" (ngModelChange)="customTo.set($event)" /></label>
+  }
+  <label class="field"><span>Building</span>
+    <select [ngModel]="buildingId()" (ngModelChange)="setBuilding($event)">
+      <option value="">All buildings</option>
+      @for (building of buildings(); track building.id) { <option [value]="building.id">{{ building.name }}</option> }
+    </select>
+  </label>
+  <label class="field"><span>Device</span>
+    <select [ngModel]="deviceId()" (ngModelChange)="setDevice($event)">
+      <option value="">All devices</option>
+      @for (row of devices(); track row.catalog.id) { <option [value]="row.catalog.id">{{ row.catalog.name }}</option> }
+    </select>
+  </label>
+  <label class="field"><span>Variable</span>
+    <select [ngModel]="variable()" (ngModelChange)="setVariable($event)">
+      @for (item of variables(); track item.value) { <option [value]="item.value">{{ item.label }}</option> }
+    </select>
+  </label>
+  <button type="button" class="reset" (click)="resetFilters()"><mat-icon>restart_alt</mat-icon>Reset</button>
+</section>
+<p class="range"><mat-icon aria-hidden="true">date_range</mat-icon>{{ rangeLabel() }}</p>
+
+@if (workspace.loading() && !workspace.measurements().length) {
+  <resq-loading-state message="Loading analytics from the ResQ API..." />
+} @else if (workspace.error()) {
+  <resq-empty-state icon="cloud_off" title="Analytics could not be loaded" [message]="workspace.error()!.message" />
+} @else {
+  <!-- Measurement analysis -->
+  <section class="card">
+    <header class="card-head">
+      <div>
+        <h2>{{ variableLabel() }} over time</h2>
+        <p>{{ selectedDevice()?.catalog?.name ?? 'No device with data' }}{{ selectedDevice()?.location?.zoneName ? ' · ' + selectedDevice()!.location.zoneName : '' }} · {{ series().length }} readings</p>
+      </div>
+      @if (chartThresholds().length) {
+        <span class="th-source"><mat-icon>tune</mat-icon>Thresholds: {{ thresholds().source === 'ZONE_PROFILE' ? 'Zone monitoring profile' : 'Firmware reference' }}</span>
+      }
+    </header>
+
+    @if (stats(); as s) {
+      <dl class="stats">
+        @if (isBinary()) {
+          <div><dt>Events detected</dt><dd>{{ s.events }}</dd></div>
+          <div><dt>Readings</dt><dd>{{ s.count }}</dd></div>
+          <div><dt>Last state</dt><dd>{{ s.last === '1' ? 'Detected' : 'Clear' }}</dd></div>
+        } @else {
+          <div><dt>Last</dt><dd>{{ s.last }} <small>{{ unit() }}</small></dd></div>
+          <div><dt>Minimum</dt><dd>{{ s.min }} <small>{{ unit() }}</small></dd></div>
+          <div><dt>Average</dt><dd>{{ s.avg }} <small>{{ unit() }}</small></dd></div>
+          <div><dt>Maximum</dt><dd>{{ s.max }} <small>{{ unit() }}</small></dd></div>
+          <div><dt>Readings</dt><dd>{{ s.count }}</dd></div>
+          @if (s.abovePercent !== undefined) {
+            <div [class.warn]="s.abovePercent > 0"><dt>Above caution</dt><dd>{{ s.abovePercent }}%</dd></div>
+          }
+        }
+      </dl>
+      <resq-line-chart class="main-chart" [labels]="chartLabels()" [values]="chartValues()"
+        [datasetLabel]="variableLabel()" [unit]="unit()"
+        [thresholds]="isBinary() ? [] : chartThresholds()" [stepped]="isBinary()" color="var(--rq-primary)" />
+    } @else {
+      <resq-empty-state icon="query_stats" title="No measurements in this period" message="Widen the time period or choose another device or variable." />
+    }
+  </section>
+
+  <div class="grid-2">
+    <section class="card">
+      <header class="card-head">
+        <div><h2>Compare devices</h2><p>Latest value per device for this variable.</p></div>
+      </header>
+      @if (comparison().length) {
+        <resq-bar-chart [labels]="comparisonLabels()" [values]="comparisonValues()"
+          [horizontal]="true" color="var(--rq-live)" [datasetLabel]="variable()" />
+      } @else {
+        <resq-empty-state icon="compare_arrows" title="Nothing to compare" message="No device reported this variable in the period." />
+      }
+    </section>
+
+    <section class="card">
+      <header class="card-head">
+        <div><h2>Readings</h2><p>Most recent first.</p></div>
+        @if (pageCount() > 1) {
+          <div class="pager">
+            <button type="button" aria-label="Previous page" [disabled]="tablePage() === 0" (click)="tablePage.set(tablePage() - 1)"><mat-icon>chevron_left</mat-icon></button>
+            <span>{{ tablePage() + 1 }} / {{ pageCount() }}</span>
+            <button type="button" aria-label="Next page" [disabled]="tablePage() + 1 >= pageCount()" (click)="tablePage.set(tablePage() + 1)"><mat-icon>chevron_right</mat-icon></button>
+          </div>
+        }
+      </header>
+      @if (tableRows().length) {
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Time</th><th scope="col">Device</th><th scope="col">Value</th><th scope="col">Level</th></tr></thead>
+            <tbody>
+              @for (row of tableRows(); track row.id) {
+                <tr>
+                  <td><time>{{ row.at.toLocaleString([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }) }}</time></td>
+                  <td><a [routerLink]="['/devices', row.deviceId]">{{ row.device }}</a><small>{{ row.location }}</small></td>
+                  <td class="num">{{ row.value }} {{ row.unit }}</td>
+                  <td><resq-status-badge [status]="row.level === 'unknown' ? 'nodata' : row.level === 'normal' ? 'Normal' : row.level === 'warning' ? 'Warning' : 'Critical'" [label]="row.level === 'normal' ? 'Normal' : row.level === 'warning' ? 'Caution' : row.level === 'critical' ? 'Danger' : 'No data'" /></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <resq-empty-state icon="table_rows" title="No readings" message="There are no readings for these filters." />
+      }
+    </section>
+  </div>
+
+  <!-- Operations -->
+  <h2 class="section-title">Alerts & incidents</h2>
+  <section class="kpis">
+    <resq-kpi-card icon="notifications_active" tone="red" [value]="filteredAlerts().length" label="Alerts in period" [hint]="activeAlerts() + ' still active'" />
+    <resq-kpi-card icon="assignment_late" tone="amber" [value]="filteredIncidents().length" label="Incidents in period" [hint]="openCount() + ' open'" />
+    <resq-kpi-card icon="timer" tone="green" [value]="averageResolution()" label="Avg. resolution time" hint="Resolved incidents only" />
+    <resq-kpi-card icon="sensors" tone="cyan" [value]="onlineRate()" label="Devices online now" hint="Connectivity Management" />
+  </section>
+
+  <div class="grid-3">
+    <section class="card span-2">
+      <header class="card-head"><div><h2>Alerts over time</h2><p>Alerts generated in the selected period.</p></div></header>
+      @if (alertBuckets().values.length) {
+        <resq-bar-chart [labels]="alertBuckets().labels" [values]="alertBuckets().values" color="var(--rq-primary)" datasetLabel="Alerts" />
+      } @else {
+        <resq-empty-state icon="notifications_off" title="No alerts in this period" message="Nothing crossed a threshold." />
+      }
+    </section>
+    <section class="card">
+      <header class="card-head"><div><h2>By severity</h2><p>{{ activeAlerts() }} active · {{ clearedAlerts() }} cleared</p></div></header>
+      <div class="donut">
+        <resq-doughnut-chart [labels]="['Critical', 'Warning', 'Info']" [values]="severityValues()"
+          [colors]="['var(--rq-critical)', 'var(--rq-warning)', 'var(--rq-primary)']" [centerValue]="filteredAlerts().length" centerLabel="Alerts" />
+        <ul class="legend">
+          <li><i class="crit"></i>Critical <b>{{ severityValues()[0] }}</b></li>
+          <li><i class="warn"></i>Warning <b>{{ severityValues()[1] }}</b></li>
+          <li><i class="info"></i>Info <b>{{ severityValues()[2] }}</b></li>
+        </ul>
+      </div>
+    </section>
+    <section class="card">
+      <header class="card-head"><div><h2>Most affected spaces</h2><p>Alerts per monitored space.</p></div></header>
+      @if (zoneDistribution().length) {
+        <resq-bar-chart [labels]="zoneLabels()" [values]="zoneValues()" [horizontal]="true" color="var(--rq-critical)" />
+      } @else {
+        <resq-empty-state icon="grid_view" title="No affected spaces" message="No alerts were generated in this period." />
+      }
+    </section>
+    <section class="card span-2">
+      <header class="card-head"><div><h2>Incident resolution</h2><p>Status of incidents created in the period.</p></div></header>
+      <div class="performance">
+        <div><span>Resolved / closed</span><b>{{ resolvedCount() }}</b><em class="ok" [style.width]="barWidth(resolvedCount())"></em></div>
+        <div><span>In progress</span><b>{{ inProgressCount() }}</b><em class="warn" [style.width]="barWidth(inProgressCount())"></em></div>
+        <div><span>Open</span><b>{{ openCount() }}</b><em class="crit" [style.width]="barWidth(openCount())"></em></div>
+      </div>
+    </section>
+  </div>
+}

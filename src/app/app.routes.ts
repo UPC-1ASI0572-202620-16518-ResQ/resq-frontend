@@ -145,8 +145,9 @@ export const routes: Routes = [
 
       {
         path: 'analytics',
-        redirectTo: 'dashboard',
-        pathMatch: 'full',
+        loadComponent: () =>
+          import('./features/analytics/analytics.page')
+            .then(module => module.AnalyticsPage),
       },
 
       {
