@@ -1,31 +1,114 @@
 @import '@angular/material/prebuilt-themes/indigo-pink.css';
 
+/*
+ * ResQ design system: "Midnight Indigo".
+ * Deep ink navigation, indigo for interaction, cyan for live telemetry.
+ * Status colors are semantic only (ok = teal, warning = orange, critical = rose)
+ * and always travel with an icon or a label, never color alone.
+ */
 :root {
-  --resq-primary: #1570ef;
-  --resq-sidebar: #071c35;
-  --resq-background: #f3f6fa;
-  --resq-surface: #ffffff;
-  --resq-text: #101828;
-  --resq-muted: #667085;
-  --resq-border: #e4e9f0;
-  --status-normal: #12b76a;
-  --status-warning: #fdb022;
-  --status-critical: #f04438;
-  --status-offline: #98a2b3;
+  --rq-nav: #0b1024;
+  --rq-nav-2: #121a3a;
+  --rq-nav-text: #c7cdee;
+  --rq-nav-muted: #7d86b3;
+
+  --rq-primary: #4f46e5;
+  --rq-primary-strong: #4338ca;
+  --rq-primary-soft: #eef2ff;
+  --rq-primary-100: #e0e7ff;
+  --rq-primary-200: #c7d2fe;
+  --rq-live: #0891b2;
+  --rq-live-soft: #ecfeff;
+
+  --rq-bg: #f4f6fb;
+  --rq-surface: #ffffff;
+  --rq-surface-2: #f8fafc;
+  --rq-ink: #0f172a;
+  --rq-text-2: #334155;
+  --rq-muted: #64748b;
+  --rq-subtle: #94a3b8;
+  --rq-border: #e2e8f0;
+  --rq-border-strong: #cbd5e1;
+
+  --rq-ok: #0d9488;
+  --rq-ok-strong: #0f766e;
+  --rq-ok-soft: #f0fdfa;
+  --rq-warning: #ea580c;
+  --rq-warning-strong: #c2410c;
+  --rq-warning-soft: #fff7ed;
+  --rq-warning-200: #fed7aa;
+  --rq-critical: #e11d48;
+  --rq-critical-strong: #be123c;
+  --rq-critical-soft: #fff1f2;
+  --rq-critical-200: #fecdd3;
+  --rq-offline: #94a3b8;
+
+  --rq-radius: 14px;
+  --rq-radius-sm: 10px;
+  --rq-shadow: 0 1px 2px rgb(15 23 42 / 4%), 0 4px 16px -8px rgb(15 23 42 / 10%);
+  --rq-font: 'Plus Jakarta Sans', Inter, 'Segoe UI', Roboto, Arial, sans-serif;
+  --rq-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
+
+  /* Legacy aliases kept so older page styles inherit the new theme. */
+  --resq-primary: var(--rq-primary);
+  --resq-sidebar: var(--rq-nav);
+  --resq-background: var(--rq-bg);
+  --resq-surface: var(--rq-surface);
+  --resq-text: var(--rq-ink);
+  --resq-muted: var(--rq-muted);
+  --resq-border: var(--rq-border);
+  --status-normal: var(--rq-ok);
+  --status-warning: var(--rq-warning);
+  --status-critical: var(--rq-critical);
+  --status-offline: var(--rq-offline);
+
   color-scheme: light;
-  font-family: Inter, Roboto, "Segoe UI", Arial, sans-serif;
+  font-family: var(--rq-font);
   font-synthesis: none;
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; min-width: 320px; min-height: 100%; background: var(--resq-background); color: var(--resq-text); }
-body { font-size: 14px; -webkit-font-smoothing: antialiased; }
+html, body { margin: 0; min-width: 320px; min-height: 100%; background: var(--rq-bg); color: var(--rq-ink); }
+body { font-size: 14px; -webkit-font-smoothing: antialiased; font-family: var(--rq-font); }
 button, input, select, textarea { font: inherit; }
 button, a, select { -webkit-tap-highlight-color: transparent; }
 button:not(:disabled), select { cursor: pointer; }
-*:focus-visible { outline: 2px solid #1570ef; outline-offset: 2px; }
-::selection { background: #bfd8ff; }
-.mat-mdc-snack-bar-container { --mdc-snackbar-container-color: #17324f; --mdc-snackbar-supporting-text-color: #fff; }
+*:focus-visible { outline: 2px solid var(--rq-primary); outline-offset: 2px; border-radius: 4px; }
+::selection { background: var(--rq-primary-200); }
+.mat-mdc-snack-bar-container { --mdc-snackbar-container-color: var(--rq-nav); --mdc-snackbar-supporting-text-color: #fff; }
+.mat-icon, mat-icon { font-family: 'Material Icons Round', 'Material Icons'; }
+
+/* Numeric readouts use tabular mono so live values do not jitter. */
+.rq-num { font-family: var(--rq-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.rq-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Shared card surface used across redesigned pages. */
+resq-app-shell main .card,
+resq-app-shell main article.card {
+  background: var(--rq-surface);
+  border: 1px solid var(--rq-border);
+  border-radius: var(--rq-radius);
+  box-shadow: var(--rq-shadow);
+}
+
+/* Page headings get the display face weight. */
+resq-app-shell main h1,
+resq-app-shell main h2,
+resq-app-shell main h3 { letter-spacing: -0.015em; color: var(--rq-ink); }
+
+/* Tables: quieter headers, roomier rows. */
+resq-app-shell main table th {
+  color: var(--rq-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-weight: 700;
+  background: var(--rq-surface-2);
+}
+resq-app-shell main table tbody tr:hover { background: var(--rq-primary-soft); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
 
 /* Unified application typography: 13px body copy, 12px supporting copy. */
 resq-sidebar .brand span,
