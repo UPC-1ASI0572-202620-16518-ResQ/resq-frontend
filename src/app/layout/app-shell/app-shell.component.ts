@@ -8,8 +8,11 @@ import {
 } from '@angular/core';
 
 import {
+  RouterLink,
+  RouterLinkActive,
   RouterOutlet,
 } from '@angular/router';
+import { MatIconModule } from '@angular/material/icon';
 
 import {
   AuthSessionFacade,
@@ -39,6 +42,9 @@ import { FloorPlanLocalStorageService } from '../../core/services/floor-plan-loc
 
   imports: [
     RouterOutlet,
+    RouterLink,
+    RouterLinkActive,
+    MatIconModule,
     SidebarComponent,
     TopbarComponent,
   ],
@@ -47,8 +53,11 @@ import { FloorPlanLocalStorageService } from '../../core/services/floor-plan-loc
     ChangeDetectionStrategy.OnPush,
 
   template: `
+    <a class="skip" href="#resq-main">Skip to content</a>
+
     <aside
       [class.open]="menuOpen()"
+      aria-label="Navigation"
     >
       <resq-sidebar
         (navigate)="
@@ -69,7 +78,7 @@ import { FloorPlanLocalStorageService } from '../../core/services/floor-plan-loc
       </button>
     }
 
-    <section>
+    <section class="workspace">
 
       <resq-topbar
         (menuClick)="
@@ -79,11 +88,24 @@ import { FloorPlanLocalStorageService } from '../../core/services/floor-plan-loc
         "
       />
 
-      <main>
+      <main id="resq-main" tabindex="-1">
         <router-outlet />
       </main>
 
     </section>
+
+    <nav class="tabbar" aria-label="Quick navigation">
+      @for (item of tabs; track item.route) {
+        <a [routerLink]="item.route" routerLinkActive="active" ariaCurrentWhenActive="page">
+          <mat-icon aria-hidden="true">{{ item.icon }}</mat-icon>
+          <span>{{ item.label }}</span>
+        </a>
+      }
+      <button type="button" (click)="menuOpen.set(true)" aria-label="Open navigation">
+        <mat-icon aria-hidden="true">menu</mat-icon>
+        <span>More</span>
+      </button>
+    </nav>
   `,
 
   styles: [
@@ -91,50 +113,73 @@ import { FloorPlanLocalStorageService } from '../../core/services/floor-plan-loc
       :host {
         display: flex;
         min-height: 100dvh;
-        background: var(--resq-background);
+        background: var(--rq-bg);
+      }
+
+      .skip {
+        position: fixed;
+        left: 12px;
+        top: -60px;
+        z-index: 100;
+        padding: 10px 14px;
+        border-radius: 10px;
+        background: var(--rq-nav);
+        color: #fff;
+        font-weight: 700;
+        text-decoration: none;
+      }
+
+      .skip:focus {
+        top: 12px;
       }
 
       aside {
         position: fixed;
         inset: 0 auto 0 0;
-        width: 220px;
+        width: 248px;
         background:
-          linear-gradient(
-            180deg,
-            #071c35,
-            #08213e
-          );
+          radial-gradient(120% 60% at 0% 0%, rgb(99 102 241 / 22%), transparent 60%),
+          linear-gradient(180deg, var(--rq-nav), var(--rq-nav-2));
+        border-right: 1px solid #ffffff0f;
         z-index: 50;
       }
 
-      section {
-        margin-left: 220px;
+      .workspace {
+        margin-left: 248px;
         min-width: 0;
-        width: calc(100% - 220px);
+        width: calc(100% - 248px);
       }
 
       main {
         min-height:
-          calc(100dvh - 84px);
+          calc(100dvh - 64px);
         padding:
-          16px 18px 24px;
+          22px 24px 36px;
+        max-width: 1600px;
+        margin: 0 auto;
+        outline: none;
       }
 
       .backdrop {
         display: none;
       }
 
+      .tabbar {
+        display: none;
+      }
+
       @media(max-width: 800px) {
 
         aside {
-          width: min(280px, 86vw);
+          width: min(290px, 86vw);
           transform:
             translateX(-100%);
-          transition: .2s;
+          transition: transform .22s ease;
         }
 
         aside.open {
           transform: none;
+          box-shadow: 0 0 60px rgb(0 0 0 / 35%);
         }
 
         .backdrop {
@@ -142,17 +187,57 @@ import { FloorPlanLocalStorageService } from '../../core/services/floor-plan-loc
           position: fixed;
           inset: 0;
           border: 0;
-          background: #10182880;
+          background: rgb(11 16 36 / 55%);
+          backdrop-filter: blur(2px);
           z-index: 45;
         }
 
-        section {
+        .workspace {
           margin-left: 0;
           width: 100%;
         }
 
         main {
-          padding: 10px;
+          padding: 14px 12px calc(84px + env(safe-area-inset-bottom));
+        }
+
+        .tabbar {
+          position: fixed;
+          inset: auto 0 0 0;
+          z-index: 40;
+          display: grid;
+          grid-template-columns: repeat(5, 1fr);
+          padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+          background: rgb(255 255 255 / 94%);
+          backdrop-filter: blur(12px);
+          border-top: 1px solid var(--rq-border);
+        }
+
+        .tabbar a,
+        .tabbar button {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 2px;
+          padding: 6px 2px;
+          border: 0;
+          border-radius: 10px;
+          background: transparent;
+          color: var(--rq-muted);
+          font-size: 10.5px;
+          font-weight: 700;
+          text-decoration: none;
+        }
+
+        .tabbar mat-icon {
+          font-size: 22px;
+          width: 22px;
+          height: 22px;
+        }
+
+        .tabbar a.active {
+          color: var(--rq-primary);
+          background: var(--rq-primary-soft);
         }
       }
     `,
@@ -169,6 +254,29 @@ export class AppShellComponent
   private readonly analytics = inject(AnalyticsWorkspaceFacade);
   private readonly buildingProjection = inject(BuildingStoreService);
   private readonly localPlans = inject(FloorPlanLocalStorageService);
+
+  readonly tabs = [
+    {
+      label: 'Home',
+      icon: 'space_dashboard',
+      route: '/dashboard',
+    },
+    {
+      label: 'Alerts',
+      icon: 'notifications_active',
+      route: '/alerts',
+    },
+    {
+      label: 'Devices',
+      icon: 'sensors',
+      route: '/devices',
+    },
+    {
+      label: 'Analytics',
+      icon: 'insights',
+      route: '/analytics',
+    },
+  ];
 
   readonly menuOpen =
     signal(
@@ -221,7 +329,7 @@ export class AppShellComponent
     void {
 
     if (
-      innerWidth > 760
+      innerWidth > 800
     ) {
 
       this.menuOpen.set(

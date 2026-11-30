@@ -19,15 +19,16 @@ import { AnalyticsWorkspaceFacade } from '../../features/analytics/analytics-wor
       <mat-icon>menu</mat-icon>
     </button>
 
-    <div class="search">
-      <mat-icon>search</mat-icon>
-      <input aria-label="Global search" [placeholder]="language.t('search', 'Search spaces, devices...')" [(ngModel)]="query" (ngModelChange)="search($event)" />
+    <div class="search" role="search">
+      <mat-icon aria-hidden="true">search</mat-icon>
+      <input aria-label="Global search" [placeholder]="language.t('search', 'Search spaces, devices...')" [(ngModel)]="query" (ngModelChange)="search($event)" (keydown.escape)="clearSearch()" />
+      <kbd aria-hidden="true">/</kbd>
       @if (results().length) {
         <div class="search-results">
           @for (group of groupedResults(); track group.type) {
             <b>{{ group.type }}s</b>
             @for (item of group.items; track item.id) {
-              <a [routerLink]="item.route" (click)="clearSearch()"><span>{{ item.title }}</span><small>{{ item.subtitle }}</small></a>
+              <a [routerLink]="item.route" (click)="clearSearch()"><mat-icon>{{ resultIcon(item.type) }}</mat-icon><span>{{ item.title }}</span><small>{{ item.subtitle }}</small></a>
             }
           }
         </div>
@@ -35,32 +36,50 @@ import { AnalyticsWorkspaceFacade } from '../../features/analytics/analytics-wor
     </div>
 
     <div class="actions">
+      <span class="sync" [class.loading]="analytics.loading()" [class.error]="analytics.partialErrors().length > 0" role="status"
+        [attr.title]="analytics.partialErrors().length ? 'Some sources could not be refreshed' : 'Data synchronized with the ResQ API'">
+        <i aria-hidden="true"></i>
+        <span>{{ analytics.loading() ? 'Syncing…' : analytics.partialErrors().length ? 'Partial data' : 'Synced' }}</span>
+      </span>
+
+      <div class="lang" role="group" aria-label="Language">
+        <button type="button" [class.on]="language.language() === 'en'" [attr.aria-pressed]="language.language() === 'en'" (click)="language.setLanguage('en')">EN</button>
+        <button type="button" [class.on]="language.language() === 'es'" [attr.aria-pressed]="language.language() === 'es'" (click)="language.setLanguage('es')">ES</button>
+      </div>
+
       <div class="notification-wrap" #notificationWrap>
-        <button type="button" class="icon-button" aria-label="Notifications" title="Notifications" (click)="notificationsOpen.update(value => !value)">
+        <button type="button" class="icon-button" aria-label="Notifications" title="Notifications" [attr.aria-expanded]="notificationsOpen()" (click)="notificationsOpen.update(value => !value)">
           <mat-icon>notifications_none</mat-icon>
-          @if (notificationItems().length) { <i></i> }
+          @if (notificationItems().length) { <i>{{ notificationItems().length > 9 ? '9+' : notificationItems().length }}</i> }
         </button>
         @if (notificationsOpen()) {
           <div class="notifications">
             <h3>{{language.t('notifications','Notifications')}} <span>{{ notificationItems().length }}</span></h3>
             @for (item of notificationItems().slice(0, 6); track item.id) {
-              <a [routerLink]="item.route" (click)="notificationsOpen.set(false)"><i [class.critical]="item.kind === 'Incident'">!</i><div><b>{{ item.eventLabel }}</b><span>{{ item.title }}</span><small>{{ item.location }}</small></div></a>
+              <a [routerLink]="item.route" (click)="notificationsOpen.set(false)">
+                <i [class.critical]="item.kind === 'Incident'"><mat-icon>{{ item.kind === 'Incident' ? 'assignment_late' : 'notifications_active' }}</mat-icon></i>
+                <div><b>{{ item.eventLabel }}</b><span>{{ item.title }}</span><small>{{ item.location }}</small></div>
+              </a>
+            } @empty {
+              <p class="empty">All clear: no active alerts or open incidents.</p>
             }
-            <a class="view-all" routerLink="/alerts" (click)="notificationsOpen.set(false)">View Alerts</a>
-            <a class="view-all" routerLink="/incidents" (click)="notificationsOpen.set(false)">View Incidents →</a>
+            <footer>
+              <a class="view-all" routerLink="/alerts" (click)="notificationsOpen.set(false)">View Alerts</a>
+              <a class="view-all" routerLink="/incidents" (click)="notificationsOpen.set(false)">View Incidents →</a>
+            </footer>
           </div>
         }
       </div>
 
       <div class="user-wrap" #userWrap>
-        <button type="button" class="user" title="User profile" (click)="userMenuOpen.update(value => !value)">
+        <button type="button" class="user" title="User profile" [attr.aria-expanded]="userMenuOpen()" (click)="userMenuOpen.update(value => !value)">
           <span>{{initials()}}</span><div><b>{{userName()}}</b><small>{{roleLabel()}}</small></div><mat-icon [class.open]="userMenuOpen()">expand_more</mat-icon>
         </button>
         @if(userMenuOpen()) {
           <div class="user-menu">
             <div class="user-menu-header"><span>{{initials()}}</span><div><b>{{userName()}}</b><small>{{roleLabel()}}</small></div></div>
             <div class="user-menu-separator"></div>
-            <a routerLink="/settings" (click)="userMenuOpen.set(false)"><mat-icon>settings</mat-icon><span>{{language.t('settings','Settings')}}</span></a>
+            <a routerLink="/settings" (click)="userMenuOpen.set(false)"><mat-icon>tune</mat-icon><span>{{language.t('settings','Settings')}}</span></a>
             <a class="sign-out" routerLink="/login" (click)="signOut()"><mat-icon>logout</mat-icon><span>{{language.t('signOut','Sign out')}}</span></a>
           </div>
         }
@@ -70,7 +89,7 @@ import { AnalyticsWorkspaceFacade } from '../../features/analytics/analytics-wor
   styleUrl: './topbar.component.scss',
 })
 export class TopbarComponent {
-  private readonly analytics = inject(AnalyticsWorkspaceFacade);
+  readonly analytics = inject(AnalyticsWorkspaceFacade);
   private readonly session = inject(AuthSessionFacade);
   private readonly authorization = inject(AuthorizationService);
   readonly language = inject(LanguageService);
@@ -86,7 +105,7 @@ export class TopbarComponent {
       .map((alert) => ({
         id: alert.id,
         kind: 'Alert' as const,
-        eventLabel: 'WARNING ALERT',
+        eventLabel: `${alert.severity} alert`.toUpperCase(),
         title: alert.title,
         location: alert.location.zoneName,
         status: 'Active',
@@ -98,7 +117,7 @@ export class TopbarComponent {
       .map((row) => ({
         id: row.incident.incidentId,
         kind: 'Incident' as const,
-        eventLabel: 'CRITICAL INCIDENT',
+        eventLabel: 'OPEN INCIDENT',
         title: row.title,
         location: row.location.zoneName,
         status: row.incident.status === 'ACTIVE' ? 'Active' : 'In Progress',
@@ -137,6 +156,16 @@ export class TopbarComponent {
   }
   groupedResults(): Array<{ type: string; items: SearchResult[] }> {
     return ['Space', 'Device', 'Building'].map(type => ({ type, items: this.results().filter(item => item.type === type) })).filter(group => group.items.length);
+  }
+  resultIcon(type: string): string {
+    return type === 'Device' ? 'sensors' : type === 'Building' ? 'apartment' : 'grid_view';
+  }
+  @HostListener('document:keydown', ['$event'])
+  focusSearch(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (event.key !== '/' || target?.closest('input, textarea, select, [contenteditable]')) return;
+    event.preventDefault();
+    (document.querySelector('resq-topbar .search input') as HTMLInputElement | null)?.focus();
   }
   clearSearch(): void { this.query = ''; this.results.set([]); }
   signOut(): void { this.session.signOut(); }
