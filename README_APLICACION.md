@@ -1,16 +1,21 @@
-# ResQ: registro de dispositivos — parche exclusivo frontend
+# ResQ — Revisión local con la API desplegada
 
-Abre el frontend y descomprime este ZIP en la raíz del proyecto `resq-frontend`, reemplazando los dos archivos indicados. Antes guarda tu trabajo local (`git diff`) o una copia de esos archivos.
+En PowerShell, desde la raíz de `resq-frontend` y en la rama `feature/esp32-frontend-integration`, ejecuta:
 
-El parche agrega un botón + Add Device en `/devices`, un formulario integrado con la operación HTTP existente `POST /api/v1/devices`, validaciones y sincronización posterior. Reutiliza los estilos SCSS existentes; no modifica rutas ni el backend. El botón de colocar dispositivos sobre un plano sigue deshabilitado porque el backend no permite almacenar posiciones.
+```powershell
+npm.cmd start -- --configuration development --host localhost --port 4200
+```
 
-Verificación realizada: `tsc -p tsconfig.app.json --noEmit` y compilador Angular `ngc` correctos. Build completo pendiente de ejecutar en Windows por diferencia de versión local de Node.js en el entorno de revisión.
+Abre [http://localhost:4200/login](http://localhost:4200/login) e inicia sesión con tu cuenta ResQ. La configuración de desarrollo usa [la API de Render](https://resq-api-79xy.onrender.com) directamente por HTTPS. Las operaciones que confirmes en el producto se envían a la API real.
 
-Pasos Windows:
-1. Copia el ZIP en Downloads.
-2. Desde PowerShell: `Expand-Archive -Path "$env:USERPROFILE\Downloads\resq-device-registration-fix.zip" -DestinationPath "C:\Users\ffaal\OneDrive\Documentos\GitHub\resq-frontend" -Force`
-3. En la carpeta del frontend: `npx tsc -p tsconfig.app.json --noEmit` y `npm run build`.
-4. `npm start` → `/devices` → `+ Add Device`.
-5. Selecciona edificio, zona opcional y al menos una capacidad. Confirma `POST /api/v1/devices` en Chrome Network.
+## Revisar el alta de un ESP32
 
-No se enviaron solicitudes de escritura a la API pública.
+1. En **Edificios**, abre un edificio y edita el plano de un piso con una zona activa que te corresponda.
+2. Pulsa **Agregar ESP32**. Confirma nombre, código y zona. El formulario muestra las seis capacidades del equipo.
+3. Copia el ID desde **Channels › My Channels › Channel Settings** en ThingSpeak y verifica que sea el canal correcto. Esta modalidad requiere el ID al registrar porque el contrato actual no permite añadir o cambiar después la referencia. [Consulta la documentación de ThingSpeak](https://es.mathworks.com/help/thingspeak/channel-settings.html).
+4. Registra, activa y coloca el equipo en el plano. Guarda el plano antes de recargar. El editor distingue el borrador local de una sincronización confirmada.
+5. Usa **Usar existente** para buscar un equipo por su referencia. Para colocar un dispositivo del catálogo sin referencia, usa **Agregar dispositivo › Usar existente** y el tipo correspondiente.
+
+Una referencia registrada y un dispositivo activo pueden seguir sin mediciones. El servidor importa únicamente las vinculaciones que ya tiene configuradas. No introduzcas claves de ThingSpeak en el formulario.
+
+Para ejecutar pruebas de escritura aisladas, usa la configuración explícita `qa` y el procedimiento de [pruebas E2E](README.md#running-end-to-end-tests). La demo local anterior no es necesaria para ejecutar el producto.
