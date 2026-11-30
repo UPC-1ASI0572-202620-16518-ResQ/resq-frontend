@@ -1,4 +1,4 @@
-import type { RegisterDeviceResourceDto } from '../../devices/data-access/device.dto';
+import type { ExternalDeviceReferenceResourceDto, RegisterDeviceResourceDto } from '../../devices/data-access/device.dto';
 import type { DeviceCatalogRecord } from '../../devices/data-access/device.gateway';
 
 export const ESP32_SPECIFICATIONS = { manufacturer: 'Espressif', model: 'ESP32' } as const;
@@ -28,7 +28,7 @@ export function suggestEsp32Code(zone: string, suffix: string): string {
 
 export function buildEsp32Registration(
   name: string, code: string, buildingId: string, zoneId: string, channel: string,
-): RegisterDeviceResourceDto {
+): RegisterDeviceResourceDto & { externalReference: ExternalDeviceReferenceResourceDto } {
   return {
     name: name.trim(),
     deviceCode: code.trim(),

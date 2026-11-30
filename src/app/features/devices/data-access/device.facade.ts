@@ -378,21 +378,17 @@ export class DeviceFacade {
     Observable<
       VersionedDeviceCatalogRecord
     > {
+    return this.setAdministrativeStatus(this.requireSelected(), resource);
+  }
 
-    const selected =
-      this.requireSelected();
-
+  setAdministrativeStatus(
+    target: VersionedDeviceCatalogRecord,
+    resource: ChangeDeviceAdministrativeStatusResourceDto,
+  ): Observable<VersionedDeviceCatalogRecord> {
     return this.mutate(
-
-      this.gateway
-        .changeDeviceAdministrativeStatus(
-
-          selected.device.id,
-
-          resource,
-
-          selected.etag,
-        ),
+      this.gateway.changeDeviceAdministrativeStatus(
+        target.device.id, resource, target.etag ?? String(target.device.version),
+      ),
     );
   }
 

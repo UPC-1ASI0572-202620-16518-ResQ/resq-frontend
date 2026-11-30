@@ -42,6 +42,7 @@ import { DeviceFacade } from './data-access/device.facade';
 import {
   DeviceCatalogCapability,
   DeviceCatalogRecord,
+  ExternalDeviceReferenceQuery,
   VersionedDeviceCatalogRecord,
 } from './data-access/device.gateway';
 
@@ -79,6 +80,11 @@ export interface DeviceWorkspaceRow {
 export interface DeviceWorkspaceDetail extends DeviceWorkspaceRow {
   measurements: MonitoringMeasurement[];
   alerts: DeviceAlertSummary[];
+}
+
+export interface DeviceRegistrationOutcome {
+  record: VersionedDeviceCatalogRecord;
+  source: 'created' | 'existing' | 'recovered';
 }
 
 export interface DeviceFleetSummary {
@@ -307,6 +313,52 @@ export class DeviceWorkspaceFacade {
     return this.devices.registerDevice(resource);
   }
 
+  findByExternalReference(reference: ExternalDeviceReferenceQuery) {
+    return this.devices.loadByExternalReference(reference);
+  }
+
+  registerReferencedDevice(
+    resource: RegisterDeviceResourceDto & { externalReference: ExternalDeviceReferenceQuery },
+  ): Observable<DeviceRegistrationOutcome> {
+    const find = () => this.findByExternalReference(resource.externalReference);
+    return find().pipe(switchMap(record => {
+      if (record) return of<DeviceRegistrationOutcome>({ record, source: 'existing' });
+      return this.registerDevice(resource).pipe(
+        map(created => ({ record: created, source: 'created' }) as const),
+        catchError(error => {
+          if (!requiresReconciliation(error)) return throwError(() => error);
+          return find().pipe(
+            catchError(() => of(undefined)),
+            switchMap(recovered => recovered
+              ? of<DeviceRegistrationOutcome>({ record: recovered, source: 'recovered' })
+              : throwError(() => error)),
+          );
+        }),
+      );
+    }));
+  }
+
+  activateRegisteredDevice(target: VersionedDeviceCatalogRecord): Observable<VersionedDeviceCatalogRecord> {
+    const id = target.device.id;
+    return this.devices.setAdministrativeStatus(target, { administrativeStatus: 'ACTIVE' }).pipe(
+      map(result => {
+        if (result.device.id !== id || result.device.administrativeStatus !== 'ACTIVE') {
+          throw new Error('The Device API did not confirm activation for the selected device.');
+        }
+        return result;
+      }),
+      catchError(error => {
+        if (!requiresReconciliation(error)) return throwError(() => error);
+        return this.devices.loadDevice(id).pipe(
+          catchError(() => of(undefined)),
+          switchMap(record => record?.device.id === id && record.device.administrativeStatus === 'ACTIVE'
+            ? of(record)
+            : throwError(() => error)),
+        );
+      }),
+    );
+  }
+
   updateDetails(resource: UpdateDeviceDetailsResourceDto): Observable<unknown> {
     return this.devices.updateDeviceDetails(resource);
   }
@@ -403,6 +455,10 @@ export class DeviceWorkspaceFacade {
       floorId: building?.floors.find(floor => floor.label === zone?.floorLabel)?.id,
     };
   }
+}
+
+function requiresReconciliation(error: unknown): boolean {
+  return !isApiError(error) || error.status === 0 || error.status === 409 || error.status >= 500;
 }
 
 function isGuidRiskId(value: string): boolean {
