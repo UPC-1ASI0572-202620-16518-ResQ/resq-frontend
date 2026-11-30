@@ -1,0 +1,28 @@
+/* Plain-language alert briefing: what, where, when, who detected it, state, next steps. */
+.briefing { padding: 18px; border-left: 4px solid var(--rq-primary); }
+.briefing.sev-critical { border-left-color: var(--rq-critical); }
+.briefing.sev-warning { border-left-color: var(--rq-warning); }
+.briefing.cleared { border-left-color: var(--rq-ok); }
+.brief-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px 18px; margin: 0; }
+.brief-grid dt { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--rq-muted); }
+.brief-grid dt mat-icon { font-size: 15px; width: 15px; height: 15px; color: var(--rq-primary); }
+.brief-grid dd { margin: 4px 0 0; font-size: 13.5px; font-weight: 600; color: var(--rq-ink); line-height: 1.45; }
+.brief-grid dd small { display: block; font-weight: 500; color: var(--rq-muted); }
+.brief-grid dd a { color: var(--rq-primary); }
+.brief-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; }
+.brief-actions section { padding: 14px; border-radius: 12px; background: var(--rq-surface-2); border: 1px solid var(--rq-border); }
+.brief-actions h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 13px; color: var(--rq-ink); }
+.brief-actions h4 small { font-weight: 500; color: var(--rq-muted); }
+.brief-actions h4 mat-icon { font-size: 18px; width: 18px; height: 18px; color: var(--rq-primary); }
+.brief-actions ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--rq-text-2); line-height: 1.55; }
+.disclaimer { margin: 10px 0 0; font-size: 11.5px; color: var(--rq-muted); }
+.quick { display: flex; flex-direction: column; gap: 6px; }
+.quick a { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 9px; background: var(--rq-surface); border: 1px solid var(--rq-border); color: var(--rq-ink); font-size: 13px; font-weight: 600; text-decoration: none; }
+.quick a:hover { border-color: var(--rq-primary-200); color: var(--rq-primary); }
+.quick a mat-icon { font-size: 18px; width: 18px; height: 18px; color: var(--rq-primary); }
+.executed { margin: 10px 0 0; font-size: 12px; color: var(--rq-muted); }
+resq-threshold-bar { display: block; margin: 6px 0 14px; }
+
+@media (max-width: 800px) {
+  .brief-actions { grid-template-columns: 1fr; }
+}
