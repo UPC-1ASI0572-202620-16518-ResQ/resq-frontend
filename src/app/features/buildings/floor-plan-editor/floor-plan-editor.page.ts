@@ -136,9 +136,15 @@ export class FloorPlanEditorPage implements OnInit {
   readonly assignmentConflict = signal<AssignmentConflict | undefined>(undefined);
   readonly deleteCandidate = signal<FloorPlanElement | undefined>(undefined);
   readonly hasUnsavedChanges = signal(false);
-  readonly planSyncStatus = signal<'LOADING' | 'SYNCING' | 'SYNCED' | 'LOCAL_ONLY' | 'EMPTY' | 'ERROR'>('LOADING');
+  readonly planSyncStatus = signal<'LOADING' | 'SYNCING' | 'SYNCED' | 'LOCAL_ONLY' | 'EMPTY' | 'ERROR' | 'CONFLICT'>('LOADING');
+  readonly canSaveFloorPlan = computed(() => {
+    const status = this.planSyncStatus();
+    return status !== 'LOADING' && status !== 'SYNCING' && status !== 'CONFLICT' &&
+      (this.hasUnsavedChanges() || status === 'LOCAL_ONLY');
+  });
   readonly planSyncMessage = computed(() => {
-    if (this.hasUnsavedChanges()) return 'Changes pending synchronization.';
+    if (this.planSyncStatus() === 'CONFLICT') return 'The server plan changed. Your local draft was kept.';
+    if (this.hasUnsavedChanges() && this.planSyncStatus() !== 'SYNCING') return 'Changes pending synchronization.';
     switch (this.planSyncStatus()) {
       case 'SYNCED': return 'Floor plan synchronized with the server.';
       case 'LOCAL_ONLY': return 'Floor plan available only in this browser; save again to synchronize it.';
@@ -315,7 +321,7 @@ export class FloorPlanEditorPage implements OnInit {
   private redoStack: EditorSnapshot[] = [];
   private uniqueCounter = 0;
   private deviceTargetAreaId?: string;
-  private readonly restoredFloorKeys = new Set<string>();
+  private loadedFloorKey?: string;
 
   constructor() {
     effect(() => {
@@ -637,8 +643,8 @@ export class FloorPlanEditorPage implements OnInit {
 
   private loadFloor(buildingId: string, floorId: string): void {
     const restoreKey = `${buildingId}:${floorId}`;
-    if (this.store.getFloor(buildingId, floorId) && !this.restoredFloorKeys.has(restoreKey)) {
-      this.restoredFloorKeys.add(restoreKey);
+    if (this.store.getFloor(buildingId, floorId) && this.loadedFloorKey !== restoreKey) {
+      this.loadedFloorKey = restoreKey;
       this.planSyncStatus.set('LOADING');
       this.deviceWorkspace.loadPlanDevices(buildingId).pipe(
         catchError(() => {
@@ -711,7 +717,7 @@ export class FloorPlanEditorPage implements OnInit {
   }
 
   requestFloorSwitch(floorId: string): void {
-    if (!floorId || floorId === this.floor()?.id) return;
+    if (!floorId || floorId === this.floor()?.id || this.planSyncStatus() === 'SYNCING') return;
     if (this.hasUnsavedChanges()) {
       this.pendingFloorId.set(floorId);
       return;
@@ -1165,14 +1171,16 @@ export class FloorPlanEditorPage implements OnInit {
   save(): void {
     const building = this.building();
     const floor = this.floor();
-    if (!building || !floor) return;
+    if (!building || !floor || !this.canSaveFloorPlan()) return;
+    const pending = this.localPlans.loadPending(building.id, floor.name);
     const spaces = this.spaces().map((space) => ({
       ...space,
       devices: this.devicesForSpace(space),
     }));
-    const state = this.localPlans.capture(
+    const state = pending && !this.hasUnsavedChanges() ? pending.state : this.localPlans.capture(
       building.id, floor.name, this.planImageUrl(), this.elements(), spaces);
-    const result = this.localPlans.saveState(state);
+    const baseEtag = pending ? pending.baseEtag : this.remotePlans.versionFor(building.id, floor.name);
+    const result = this.localPlans.saveState(state, { baseEtag });
     if (result.ok) {
       this.store.updateFloor(building.id, {
         ...floor,
@@ -1200,18 +1208,19 @@ export class FloorPlanEditorPage implements OnInit {
       }
       this.hasUnsavedChanges.set(false);
       this.planSyncStatus.set('SYNCING');
-      this.remotePlans.save(state).subscribe({
-        next: () => {
+      this.remotePlans.syncDraft({ state, baseEtag }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: remote => {
+          this.localPlans.saveState(remote);
           this.planSyncStatus.set('SYNCED');
-          this.finishSaveNavigation();
-          this.snackBar.open('Plan synchronized with the server.', 'Close', {
+          if (!this.hasUnsavedChanges()) this.finishSaveNavigation();
+          this.snackBar.open(this.language.translateText('Plan synchronized with the server.'), this.language.translateText('Close'), {
             duration: 3000, horizontalPosition: 'right', verticalPosition: 'top',
           });
         },
-        error: () => {
-          this.planSyncStatus.set('ERROR');
-          this.finishSaveNavigation();
-          this.snackBar.open('Server sync failed; the plan remains saved in this browser.', 'Close', {
+        error: error => {
+          this.planSyncStatus.set(isApiError(error) && error.status === 409 ? 'CONFLICT' : 'LOCAL_ONLY');
+          this.pendingFloorId.set(undefined);
+          this.snackBar.open(this.language.translateText(this.planSyncMessage()), this.language.translateText('Close'), {
             duration: 5000, horizontalPosition: 'right', verticalPosition: 'top',
           });
         },
@@ -1221,6 +1230,26 @@ export class FloorPlanEditorPage implements OnInit {
       duration: 5000,
       horizontalPosition: 'right',
       verticalPosition: 'top',
+    });
+  }
+
+  loadServerPlan(): void {
+    const building = this.building();
+    const floor = this.floor();
+    if (!building || !floor || this.planSyncStatus() !== 'CONFLICT' ||
+        !window.confirm(this.language.translateText('Replace this browser draft with the server plan?'))) return;
+    this.planSyncStatus.set('SYNCING');
+    this.remotePlans.load(building.id, floor.name).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: state => {
+        if (!state || !this.localPlans.saveState(state).ok ||
+            !this.localPlans.restoreStateToStore(this.store, building.id, floor.id, state)) {
+          this.planSyncStatus.set('CONFLICT');
+          return;
+        }
+        this.loadFloor(building.id, floor.id);
+        this.planSyncStatus.set('SYNCED');
+      },
+      error: () => this.planSyncStatus.set('CONFLICT'),
     });
   }
 

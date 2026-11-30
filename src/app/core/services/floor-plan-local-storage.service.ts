@@ -32,6 +32,13 @@ export interface FloorPlanSaveResult {
   message: string;
 }
 
+export interface PendingFloorPlan {
+  state: StoredFloorPlan;
+  baseEtag: string | null | undefined;
+}
+
+type CachedFloorPlan = StoredFloorPlan & { pending?: true; baseEtag?: string | null };
+
 @Injectable({ providedIn: 'root' })
 export class FloorPlanLocalStorageService {
   save(
@@ -79,9 +86,9 @@ export class FloorPlanLocalStorageService {
     };
   }
 
-  saveState(state: StoredFloorPlan): FloorPlanSaveResult {
+  saveState(state: StoredFloorPlan, pending?: { baseEtag: string | null | undefined }): FloorPlanSaveResult {
     try {
-      const serialized = JSON.stringify(state);
+      const serialized = JSON.stringify(pending ? { ...state, pending: true, baseEtag: pending.baseEtag } : state);
       if (new Blob([serialized]).size > MAX_SERIALIZED_BYTES) {
         return {
           ok: false,
@@ -151,18 +158,29 @@ export class FloorPlanLocalStorageService {
       planConfigured: Boolean(elements.length || state.image || spaces.some((space) => space.polygon.length >= 3)),
     });
 
-    const devices = new Map(store.devices().map((device) => [device.id, device]));
-    for (const item of state.devices) {
-      const device = devices.get(item.deviceId);
-      // Visual placement never changes the real zone assignment.
-      if (!device || device.spaceId !== item.spaceId || !spacesById.has(item.spaceId)) continue;
-      if (device.administrativeStatus !== 'ACTIVE') continue;
-      store.updateDevicePosition(buildingId, floorId, item.spaceId, item.deviceId, item.position);
-    }
+    const positions = new Map(state.devices.map(item => [item.deviceId, item]));
+    store.replaceDevices(store.devices().map(device => {
+      if (!spacesById.has(device.spaceId)) return device;
+      const placement = positions.get(device.id);
+      return {
+        ...device,
+        // Placement belongs to the plan, regardless of administrative status.
+        floorPlanPosition: placement?.spaceId === device.spaceId ? placement.position : undefined,
+      };
+    }), { preservePositions: false });
     return true;
   }
 
   load(buildingId: string, floorLabel: string): StoredFloorPlan | undefined {
+    return this.readCache(buildingId, floorLabel)?.state;
+  }
+
+  loadPending(buildingId: string, floorLabel: string): PendingFloorPlan | undefined {
+    const entry = this.readCache(buildingId, floorLabel);
+    return entry?.pending ? { state: entry.state, baseEtag: entry.baseEtag } : undefined;
+  }
+
+  private readCache(buildingId: string, floorLabel: string) {
     try {
       const raw = localStorage.getItem(this.key(buildingId, floorLabel));
       if (!raw) return undefined;
@@ -175,7 +193,8 @@ export class FloorPlanLocalStorageService {
         !Array.isArray(parsed.spaces) ||
         !Array.isArray(parsed.devices)
       ) return undefined;
-      return parsed as StoredFloorPlan;
+      const { pending, baseEtag, ...state } = parsed as CachedFloorPlan;
+      return { state, pending, baseEtag };
     } catch {
       return undefined;
     }

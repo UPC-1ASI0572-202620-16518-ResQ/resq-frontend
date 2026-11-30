@@ -1,9 +1,10 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Inject, Injectable } from '@angular/core';
-import { Observable, catchError, map, of, throwError } from 'rxjs';
+import { Observable, catchError, map, of, switchMap, throwError } from 'rxjs';
+import { ApiError } from '../api/api-error';
 import { API_CONFIG, ApiConfig, buildApiUrl } from '../api/api.config';
 import { mapHttpError } from '../api/http-error.mapper';
-import { StoredFloorPlan } from './floor-plan-local-storage.service';
+import { PendingFloorPlan, StoredFloorPlan } from './floor-plan-local-storage.service';
 
 interface FloorPlanRemoteResource {
   layout: StoredFloorPlan;
@@ -11,7 +12,7 @@ interface FloorPlanRemoteResource {
 
 @Injectable({ providedIn: 'root' })
 export class FloorPlanRemoteService {
-  private readonly etags = new Map<string, string>();
+  private readonly etags = new Map<string, string | null>();
   constructor(
     private readonly http: HttpClient,
     @Inject(API_CONFIG) private readonly apiConfig: ApiConfig,
@@ -23,18 +24,38 @@ export class FloorPlanRemoteService {
       map((response) => {
         const etag = response.headers.get('ETag');
         if (etag) this.etags.set(key, etag);
+        else this.etags.delete(key);
         if (!response.body) throw new Error('The Floor Plans API returned an empty response.');
         return response.body.layout;
       }),
       catchError((error) => {
         const mapped = mapHttpError(error);
         if (mapped.status === 404) {
-          this.etags.delete(key);
+          this.etags.set(key, null);
           return of(undefined);
         }
         return throwError(() => mapped);
       }),
     );
+  }
+
+  versionFor(buildingId: string, floorLabel: string): string | null | undefined {
+    return this.etags.get(this.key(buildingId, floorLabel));
+  }
+
+  syncDraft({ state, baseEtag }: PendingFloorPlan): Observable<StoredFloorPlan> {
+    return this.load(state.buildingId, state.floorLabel).pipe(switchMap(remote => {
+      // The server may have finished an earlier PUT even if the browser never received its response.
+      if (remote && JSON.stringify(remote) === JSON.stringify(state)) return of(remote);
+      const version = this.versionFor(state.buildingId, state.floorLabel);
+      if ((remote && (!version || baseEtag !== version)) || (!remote && typeof baseEtag === 'string')) {
+        return throwError(() => ({
+          status: 409, code: 'FLOOR_PLAN_VERSION_CONFLICT',
+          message: 'The server plan changed while this draft was pending.', fieldErrors: [],
+        }) satisfies ApiError);
+      }
+      return this.save(state);
+    }));
   }
 
   save(state: StoredFloorPlan): Observable<StoredFloorPlan> {

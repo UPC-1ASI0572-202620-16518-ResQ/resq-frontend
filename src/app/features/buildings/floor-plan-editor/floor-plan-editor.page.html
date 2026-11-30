@@ -18,12 +18,14 @@
           </select></label
         ><button type="button" class="danger" (click)="clearPlan()">
           <mat-icon>delete_outline</mat-icon>Clear Plan</button
-        ><button type="button" class="primary" (click)="save()" [disabled]="!hasUnsavedChanges()">
-          <mat-icon>save</mat-icon>Save Floor Plan
+        >@if (planSyncStatus() === 'CONFLICT') {
+          <button type="button" (click)="loadServerPlan()">Load server plan</button>
+        }<button type="button" class="primary" (click)="save()" [disabled]="!canSaveFloorPlan()">
+          <mat-icon>save</mat-icon>{{ planSyncStatus() === 'LOCAL_ONLY' ? 'Retry plan sync' : 'Save Floor Plan' }}
         </button>
       </div>
     </header>
-    <p class="local-plan-notice" [class.synced]="planSyncStatus() === 'SYNCED' && !hasUnsavedChanges()" [class.error]="planSyncStatus() === 'ERROR'">{{ planSyncMessage() }}</p>
+    <p class="local-plan-notice" aria-live="polite" [class.synced]="planSyncStatus() === 'SYNCED' && !hasUnsavedChanges()" [class.error]="planSyncStatus() === 'ERROR' || planSyncStatus() === 'CONFLICT'">{{ planSyncMessage() }}</p>
 
     <nav class="toolbar" aria-label="Floor plan tools">
       @for (tool of tools; track tool.name) {

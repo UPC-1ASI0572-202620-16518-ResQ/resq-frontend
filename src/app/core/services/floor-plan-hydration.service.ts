@@ -5,7 +5,7 @@ import { BuildingStoreService } from './building-store.service';
 import { FloorPlanLocalStorageService } from './floor-plan-local-storage.service';
 import { FloorPlanRemoteService } from './floor-plan-remote.service';
 
-export type FloorPlanHydrationSource = 'REMOTE' | 'LOCAL_404' | 'LOCAL_NETWORK' | 'EMPTY';
+export type FloorPlanHydrationSource = 'REMOTE' | 'LOCAL_404' | 'LOCAL_NETWORK' | 'PENDING' | 'EMPTY';
 export interface FloorPlanHydrationResult {
   source: FloorPlanHydrationSource;
   restored: boolean;
@@ -22,6 +22,10 @@ export class FloorPlanHydrationService {
   hydrate(store: BuildingStoreService, buildingId: string, floorId: string): Observable<FloorPlanHydrationResult> {
     const floor = store.getFloor(buildingId, floorId);
     if (!floor) return of({ source: 'EMPTY', restored: false });
+    const draft = this.local.loadPending(buildingId, floor.name);
+    if (draft) {
+      return of({ source: 'PENDING', restored: this.local.restoreStateToStore(store, buildingId, floorId, draft.state) });
+    }
     return this.remote.load(buildingId, floor.name).pipe(
       map(state => {
         if (state) {
