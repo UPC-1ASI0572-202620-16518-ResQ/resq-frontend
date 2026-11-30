@@ -194,6 +194,8 @@ try {
   await page.waitForFunction(() => document.activeElement?.id === 'device-dialog-title');
   assert.equal(await button('ESP32 / IoT').getAttribute('aria-pressed'), 'true');
   assert.equal(await dialog().locator('.esp32-capabilities li').count(), 6);
+  assert.deepEqual(await dialog().locator('.esp32-capabilities code').allTextContents(), expectedCapabilities.map(cap => cap.code));
+  await text(/In ThingSpeak, open Channels/).waitFor();
   await screenshot('02-template');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.activeElement?.textContent?.includes('Add ESP32'));
@@ -202,6 +204,8 @@ try {
   await channelField().fill('bad');
   await dialog().getByRole('button', { name: 'Register device', exact: true }).click();
   await text('Enter a valid positive ThingSpeak Channel ID.').waitFor();
+  assert.equal(await channelField().getAttribute('aria-invalid'), 'true');
+  assert.equal(await channelField().evaluate(field => field === document.activeElement), true);
   assert.equal(lookups, 0);
   await channelField().fill(channel);
   const code = dialog().getByRole('textbox', { name: /Device code/ });

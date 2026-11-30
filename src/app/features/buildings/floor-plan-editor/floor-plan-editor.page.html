@@ -654,8 +654,16 @@
       <section class="editor-dialog device-registration-dialog" role="dialog" aria-modal="true"
         aria-labelledby="device-dialog-title" aria-describedby="device-dialog-hint"
         cdkTrapFocus [cdkTrapFocusAutoCapture]="true">
-        <h2 id="device-dialog-title" tabindex="-1" cdkFocusInitial><mat-icon aria-hidden="true">sensors</mat-icon> {{ deviceDialogMode() === 'new' ? 'Register device' : 'Select device' }}</h2>
-        <p id="device-dialog-hint" class="device-dialog-hint">Select an active zone on this floor.</p>
+        <h2 id="device-dialog-title" tabindex="-1" cdkFocusInitial>
+          <mat-icon aria-hidden="true">{{ registrationCategory() === 'ESP32' ? 'memory' : 'sensors' }}</mat-icon>
+          {{ deviceDialogMode() === 'new' ? 'Register device' : 'Select device' }}
+        </h2>
+        <p id="device-dialog-hint" class="device-dialog-hint">{{
+          registrationCategory() === 'ESP32'
+            ? (deviceDialogMode() === 'new' ? 'Register one ESP32 with six measurements and a ThingSpeak reference.' :
+              'Find an ESP32 already registered in your organization by its ThingSpeak Channel ID.')
+            : 'Select an active zone on this floor.'
+        }}</p>
 
         <div class="device-kind-tabs" role="group" aria-label="Device category">
           <button type="button" [class.active]="registrationCategory() === 'SENSOR'" [attr.aria-pressed]="registrationCategory() === 'SENSOR'" (click)="selectRegistrationCategory('SENSOR')" [disabled]="deviceDialogBusy() || !!esp32Outcome()">Sensor</button>
@@ -695,6 +703,8 @@
                 <span><span>ThingSpeak reference registered</span> · {{ outcome.record.device.externalReference?.externalDeviceId }}</span>
                 @if (!esp32CanPlace()) {
                   <p class="device-form-error" role="alert">This device is not eligible for placement in the selected zone. Its catalog record was left unchanged.</p>
+                } @else {
+                  <p class="device-form-help">Place the device on the floor plan, then save the plan to keep its position.</p>
                 }
               </div>
               @if (esp32ActivationError()) {
@@ -703,29 +713,36 @@
               <ng-container [ngTemplateOutlet]="esp32TelemetryStatus" />
             } @else {
               @if (deviceDialogMode() === 'new') {
-                <label class="device-form-field">
-                  <span>Device name <strong aria-hidden="true">*</strong></span>
-                  <input aria-required="true" [(ngModel)]="esp32Name" maxlength="120" autocomplete="off" [disabled]="deviceDialogBusy()" />
-                </label>
-                <label class="device-form-field">
-                  <span>Device code <strong aria-hidden="true">*</strong></span>
-                  <input aria-required="true" [(ngModel)]="esp32Code" maxlength="64" autocomplete="off" [disabled]="deviceDialogBusy()" />
-                </label>
+                <div class="esp32-identity-fields">
+                  <label class="device-form-field">
+                    <span>Device name <strong aria-hidden="true">*</strong></span>
+                    <input aria-required="true" [(ngModel)]="esp32Name" maxlength="120" autocomplete="off" [disabled]="deviceDialogBusy()" />
+                  </label>
+                  <label class="device-form-field">
+                    <span>Device code <strong aria-hidden="true">*</strong></span>
+                    <input aria-required="true" [(ngModel)]="esp32Code" maxlength="64" autocomplete="off" [disabled]="deviceDialogBusy()" />
+                  </label>
+                </div>
                 <p class="device-form-help">{{ esp32Specifications.manufacturer }} · {{ esp32Specifications.model }}</p>
               }
               <label class="device-form-field">
                 <span>ThingSpeak Channel ID <strong aria-hidden="true">*</strong></span>
-                <input aria-required="true" aria-describedby="esp32-channel-help" type="text" inputmode="numeric"
-                  [(ngModel)]="esp32Channel" maxlength="120" autocomplete="off" [disabled]="deviceDialogBusy()" />
+                <input #esp32ChannelInput aria-required="true" [attr.aria-invalid]="deviceFormError() === esp32ChannelError"
+                  [attr.aria-describedby]="deviceFormError() === esp32ChannelError ? 'esp32-channel-help device-form-error' : 'esp32-channel-help'"
+                  type="text" inputmode="numeric" [ngModel]="esp32Channel" (ngModelChange)="changeEsp32Channel($event)"
+                  maxlength="120" autocomplete="off" [disabled]="deviceDialogBusy()" />
               </label>
-              <p class="device-form-help" id="esp32-channel-help">Enter the ID of a channel you are authorized to use.</p>
+              <p class="device-form-help" id="esp32-channel-help">In ThingSpeak, open Channels › My Channels, select your channel and copy the Channel ID from Channel Settings.</p>
               @if (deviceDialogMode() === 'new') {
+                <p class="device-form-help">Confirm the ID before registering. ResQ cannot add or change this reference later.</p>
                 <strong class="esp32-capabilities-title">Measurement capabilities</strong>
                 <ul class="esp32-capabilities">
                   @for (cap of esp32Capabilities; track cap.code) {
-                    <li><code>{{ cap.code }}</code> <span>{{ cap.unit }}</span></li>
+                    <li><strong>{{ capabilityLabel(cap.code) }}</strong><small><code>{{ cap.code }}</code> · {{ cap.unit }}</small></li>
                   }
                 </ul>
+              } @else {
+                <p class="device-form-help">To place a device without a ThingSpeak reference, use Add device and choose Use existing.</p>
               }
             }
             <p class="device-form-help">A registered Channel ID does not start telemetry import. Readings appear only when the server is configured for this device.</p>
@@ -780,10 +797,15 @@
             }
           }
           @if (deviceFormError()) {
-            <p class="device-form-error" role="alert">{{ deviceFormError() }}</p>
+            <p id="device-form-error" class="device-form-error" role="alert">{{ deviceFormError() }}</p>
           }
         </div>
-        @if (deviceDialogBusy()) { <p class="device-form-help" role="status">Working…</p> }
+        @if (deviceDialogBusy()) {
+          <p class="device-form-help" role="status">{{
+            registrationCategory() !== 'ESP32' ? 'Working…' : esp32Outcome() ? 'Activating device…' :
+            deviceDialogMode() === 'existing' ? 'Looking up the ThingSpeak reference…' : 'Checking the reference and registering the device…'
+          }}</p>
+        }
         <div class="device-modal-actions">
           <button type="button" (click)="closeDeviceManager()" [disabled]="deviceDialogBusy()">{{ esp32Outcome() ? 'Close' : 'Cancel' }}</button>
           @if (esp32Outcome(); as outcome) {

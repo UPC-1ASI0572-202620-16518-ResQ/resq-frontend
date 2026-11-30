@@ -248,7 +248,7 @@
 /* Dedicated layout: the generic .editor-dialog > div rule is for action buttons,
    and must not turn form fields into a wrapped horizontal flex row. */
 .device-registration-dialog {
-  width: min(560px, 100%);
+  width: min(620px, 100%);
   box-sizing: border-box;
   max-height: min(90dvh, 850px);
   overflow-y: auto;
@@ -280,7 +280,12 @@
 }
 .device-registration-dialog .device-form-fields {
   display: grid; grid-template-columns: minmax(0, 1fr);
-  gap: 12px; margin-top: 18px;
+  gap: 9px; margin-top: 14px;
+}
+.esp32-identity-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 .device-registration-dialog .device-form-field {
   display: flex; flex-direction: column; align-items: stretch;
@@ -323,7 +328,7 @@
 .esp32-registration-result { color: var(--rq-ink); font-size: 13px; }
 .esp32-capabilities {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
   margin: 0;
   padding: 0;
@@ -337,14 +342,13 @@
   background: var(--rq-surface-2);
 }
 .esp32-capabilities li {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 8px;
+  display: grid;
+  gap: 2px;
   color: var(--rq-text-2);
   font-size: 11px;
+  overflow-wrap: anywhere;
 }
-.esp32-capabilities li span { white-space: nowrap; }
+.esp32-capabilities li small { color: var(--rq-muted); }
 .esp32-registration-result { display: grid; gap: 6px; }
 .esp32-status {
   display: grid;
@@ -366,5 +370,6 @@
   .device-registration-dialog { padding: 18px; }
   .device-registration-dialog .device-kind-tabs,
   .esp32-capabilities { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .esp32-identity-fields { grid-template-columns: minmax(0, 1fr); }
   .device-registration-dialog .device-kind-tabs button { font-size: 11px; }
 }

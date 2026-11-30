@@ -41,6 +41,7 @@ import {
 } from '../../../core/models/resq.models';
 import { BuildingStoreService } from '../../../core/services/building-store.service';
 import { LanguageService } from '../../../core/services/language.service';
+import { capabilityLabel } from '../../../shared/presentation/domain-labels';
 import { isApiError } from '../../../core/api/api-error';
 import { FloorPlanLocalStorageService } from '../../../core/services/floor-plan-local-storage.service';
 import { FloorPlanRemoteService } from '../../../core/services/floor-plan-remote.service';
@@ -104,6 +105,7 @@ interface AssignmentConflict {
 })
 export class FloorPlanEditorPage implements OnInit {
   @ViewChild('canvas') private canvas?: ElementRef<SVGSVGElement>;
+  @ViewChild('esp32ChannelInput') private esp32ChannelInput?: ElementRef<HTMLInputElement>;
   private registrationResult?: HTMLElement;
   @ViewChild('esp32Result') set esp32Result(result: ElementRef<HTMLElement> | undefined) {
     this.registrationResult = result?.nativeElement;
@@ -176,6 +178,8 @@ export class FloorPlanEditorPage implements OnInit {
   private readonly esp32TelemetryRefresh = signal(0);
   readonly esp32Capabilities = ESP32_CAPABILITIES;
   readonly esp32Specifications = ESP32_SPECIFICATIONS;
+  readonly capabilityLabel = capabilityLabel;
+  readonly esp32ChannelError = 'Enter a valid positive ThingSpeak Channel ID.';
   readonly esp32CanPlace = computed(() => {
     const device = this.esp32Outcome()?.record.device;
     return !!device && isCompatibleEsp32(device) && device.administrativeStatus !== 'RETIRED' &&
@@ -570,7 +574,8 @@ export class FloorPlanEditorPage implements OnInit {
   private submitEsp32(buildingId: string, zoneId: string): void {
     const channel = normalizeThingSpeakChannel(this.esp32Channel);
     if (!channel) {
-      this.deviceFormError.set('Enter a valid positive ThingSpeak Channel ID.');
+      this.deviceFormError.set(this.esp32ChannelError);
+      this.esp32ChannelInput?.nativeElement.focus();
       return;
     }
     const existingMode = this.deviceDialogMode() === 'existing';
@@ -599,6 +604,11 @@ export class FloorPlanEditorPage implements OnInit {
       },
       error: error => this.deviceFormError.set(this.esp32Error(error, existingMode ? 'lookup' : 'register')),
     });
+  }
+
+  changeEsp32Channel(value: string): void {
+    this.esp32Channel = value;
+    if (this.deviceFormError() === this.esp32ChannelError) this.deviceFormError.set('');
   }
 
   activateEsp32(): void {
