@@ -93,9 +93,14 @@
             <mat-icon>sensors</mat-icon>Devices
           </button>
         </nav>
-        <button class="add-plan-device esp32-quick-action" type="button" (click)="openDeviceManager('ESP32')" aria-haspopup="dialog">
-          <mat-icon aria-hidden="true">memory</mat-icon>Add ESP32
-        </button>
+        <div class="plan-device-actions">
+          <button class="add-plan-device esp32-quick-action" type="button" (click)="openDeviceManager('ESP32')" aria-haspopup="dialog">
+            <mat-icon aria-hidden="true">memory</mat-icon><span>Add ESP32</span>
+          </button>
+          <button class="add-plan-device" type="button" (click)="openDeviceManager()" aria-haspopup="dialog">
+            <mat-icon aria-hidden="true">add</mat-icon><span>Add device</span>
+          </button>
+        </div>
         @if (leftPanel() === 'areas') {
           <div class="space-list area-list">
             @for (area of areas(); track area.id) {
@@ -142,9 +147,6 @@
           }
         }
         @if (leftPanel() === 'devices') {
-          <button type="button" class="add-plan-device" (click)="openDeviceManager()" title="Select or register a real device and place it">
-            <mat-icon>add</mat-icon>Add device
-          </button>
           <nav class="device-category-tabs">
             <button
               type="button"
@@ -183,44 +185,28 @@
                     : 'Actuators'
               }}
             </h3>
-            @for (item of categorizedDevices(); track item.device.id + '-' + item.capability.id) {
-              <button
-                type="button"
-                [class.active]="
-                  selection()?.kind === 'device' && selection()?.id === item.device.id
-                "
-                (click)="selectDevice(item.device.id)"
-              >
-                <mat-icon>{{
-                  deviceCategory() === 'SENSOR'
-                    ? 'sensors'
-                    : deviceCategory() === 'DISPLAY'
-                      ? 'display_settings'
-                      : 'bolt'
-                }}</mat-icon
-                ><span
-                  ><b>{{ item.capability.name }}</b
-                  ><small
-                    >{{ item.device.code }} ·
-                    {{ item.capability.state || item.device.status }}</small
-                  >
-                  @if (!item.device.floorPlanPosition) {
-                    <em>Unplaced</em>
+            @for (item of categorizedDevices(); track item.device.id) {
+              <article class="plan-device-item" [class.active]="selectedDevice()?.id === item.device.id">
+                <button type="button" (click)="selectDevice(item.device.id)"
+                  [attr.aria-pressed]="selectedDevice()?.id === item.device.id">
+                  <mat-icon aria-hidden="true">{{
+                    deviceCategory() === 'SENSOR' ? 'sensors' :
+                    deviceCategory() === 'DISPLAY' ? 'display_settings' : 'bolt'
+                  }}</mat-icon>
+                  <span>
+                    <b>{{ deviceLabel(item.device) }}</b>
+                    <small>{{ item.device.code }}</small>
+                    @if (!item.device.floorPlanPosition) { <em>Unplaced</em> }
+                  </span>
+                </button>
+                <ul class="plan-device-capabilities">
+                  @for (capability of item.capabilities; track capability.id) {
+                    <li><span>{{ capability.name }}</span>@if (capability.unit) { <small>{{ capability.unit }}</small> }</li>
                   }
-                </span>
-              </button>
+                </ul>
+              </article>
             } @empty {
-              <p>
-                No
-                {{
-                  deviceCategory() === 'SENSOR'
-                    ? 'sensors'
-                    : deviceCategory() === 'DISPLAY'
-                      ? 'displays'
-                      : 'actuators'
-                }}
-                on this floor.
-              </p>
+              <p>No devices in this category on this floor.</p>
             }
           </section>
         }

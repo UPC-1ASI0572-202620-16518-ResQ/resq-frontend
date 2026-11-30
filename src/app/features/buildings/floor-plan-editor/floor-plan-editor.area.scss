@@ -35,11 +35,9 @@
 }
 
 .device-list {
-  max-height: 220px;
-  margin-top: 16px;
-  padding-top: 14px;
-  overflow: auto;
-  border-top: 1px solid #dbe3ee;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rq-border);
 }
 
 .device-list h3 {
@@ -55,27 +53,51 @@
   height: 17px;
   font-size: 17px;
 }
-.device-list > button {
+.plan-device-item {
+  margin-bottom: 8px;
+  min-width: 0;
+  border: 1px solid var(--rq-border);
+  border-radius: 8px;
+  background: var(--rq-surface);
+  color: var(--rq-text-2);
+  overflow-wrap: anywhere;
+}
+.plan-device-item button {
   width: 100%;
   display: grid;
-  grid-template-columns: 30px 1fr;
+  grid-template-columns: 24px minmax(0, 1fr);
   gap: 8px;
   align-items: center;
-  margin-bottom: 6px;
-  padding: 8px;
-  border: 1px solid #e2e8f0;
-  border-radius: 7px;
-  background: #fff;
-  color: #334155;
+  padding: 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
   text-align: left;
   cursor: pointer;
 }
-.device-list > button.active {
+.plan-device-item.active {
   border-color: var(--rq-primary);
   background: var(--rq-primary-soft);
 }
-.device-list > button > mat-icon {
+.plan-device-item button:focus-visible { outline: 2px solid var(--rq-primary); outline-offset: -2px; }
+.plan-device-item mat-icon {
   color: var(--rq-primary);
+}
+.plan-device-capabilities {
+  list-style: none;
+  margin: 0;
+  padding: 0 9px 9px 9px;
+  display: grid;
+  gap: 4px;
+  font-size: 10px;
+}
+.plan-device-capabilities li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  border-top: 1px solid var(--rq-border);
+  padding-top: 3px;
 }
 .device-list b,
 .device-list small,

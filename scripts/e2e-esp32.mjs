@@ -46,7 +46,7 @@ const building = {
   }],
 };
 const existing = {
-  id: IDs.other, organizationId: IDs.organization, name: 'Existing sensor', deviceCode: 'EXISTING',
+  id: IDs.other, organizationId: IDs.organization, name: 'Existing sensor — ' + 'LONGNAME'.repeat(10), deviceCode: 'EXISTING',
   administrativeStatus: 'active', assignment: { buildingId: IDs.building, zoneId: IDs.zone },
   capabilities: [{ id: 'existing-cap', code: 'HUMIDITY', kind: 'measurement', unit: 'PERCENT' }],
   specifications: {}, createdAt: now, updatedAt: now, version: 1,
@@ -225,6 +225,10 @@ try {
   await screenshot('05-active-telemetry-states');
   await button('Place on floor plan').click();
   await button('Close properties').click();
+  const esp32Card = page.locator('.plan-device-item').filter({ hasText: 'ESP32 · Technical room' });
+  assert.equal(await esp32Card.count(), 1);
+  assert.equal(await esp32Card.locator('.plan-device-capabilities li').count(), 6);
+  assert(await page.locator('.device-list').evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1));
   const marker = page.locator('svg [aria-label="ESP32 · Technical room"]');
   await marker.waitFor();
   const center = await marker.boundingBox();
@@ -307,6 +311,9 @@ try {
   await text('Capacidades de medición').waitFor();
   assert(await page.evaluate(() => document.querySelector('.device-registration-dialog').getBoundingClientRect().right <= innerWidth));
   await screenshot('10-mobile-es');
+  await page.keyboard.press('Escape');
+  await page.locator('.panel-tabs').getByRole('button', { name: 'Dispositivos', exact: true }).click();
+  assert(await page.locator('.spaces-panel').evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1));
 
   zoneDisabled = true;
   await page.reload({ waitUntil: 'domcontentloaded' });

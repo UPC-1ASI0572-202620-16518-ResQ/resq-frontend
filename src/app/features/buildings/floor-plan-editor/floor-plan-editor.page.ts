@@ -275,13 +275,12 @@ export class FloorPlanEditorPage implements OnInit {
       .flatMap((space) => this.devicesForSpace(space))
       .filter((device) => !seen.has(device.id) && !!seen.add(device.id));
   });
-  readonly categorizedDevices = computed(() =>
-    this.floorDevices().flatMap((device) =>
-      device.capabilities
-        .filter((capability) => capabilityCategory(capability) === this.deviceCategory())
-        .map((capability) => ({ device, capability })),
-    ),
-  );
+  readonly categorizedDevices = computed(() => {
+    const category = this.deviceCategory();
+    return this.floorDevices()
+      .map(device => ({ device, capabilities: device.capabilities.filter(cap => capabilityCategory(cap) === category) }))
+      .filter(item => item.capabilities.length > 0);
+  });
   readonly existingDeviceCandidates = computed(() => {
     const building = this.building();
     const floor = this.floor();

@@ -28,6 +28,7 @@ const ES: Record<string, string> = {
 const UI_ES: Record<string, string> = {
   ...REDESIGN_UI_ES,
   'Add ESP32': 'Agregar ESP32',
+  'No devices in this category on this floor.': 'No hay dispositivos de esta categoría en este piso.',
   'Register device': 'Registrar dispositivo',
   'Select device': 'Seleccionar dispositivo',
   'Register new': 'Registrar nuevo',
