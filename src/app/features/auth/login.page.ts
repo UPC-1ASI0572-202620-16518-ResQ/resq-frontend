@@ -59,30 +59,11 @@ import { TranslatePageDirective } from '../../shared/directives/translate-page.d
             from one secure operations platform.
           </p>
 
-          <div class="mini">
-
-            <div>
-              <b>142</b>
-              <small>
-                Connected devices
-              </small>
-            </div>
-
-            <div>
-              <b>98.7%</b>
-              <small>
-                System uptime
-              </small>
-            </div>
-
-            <div>
-              <b>24/7</b>
-              <small>
-                Live monitoring
-              </small>
-            </div>
-
-          </div>
+          <ul class="features">
+            <li><span class="material-icons" aria-hidden="true">thermostat</span><div><b>Live sensor telemetry</b><small>Temperature, humidity, gas, motion and Wi-Fi per space</small></div></li>
+            <li><span class="material-icons" aria-hidden="true">notifications_active</span><div><b>Threshold-based alerts</b><small>Know what happened, where and what to check</small></div></li>
+            <li><span class="material-icons" aria-hidden="true">assignment_late</span><div><b>Incident follow-up</b><small>Track every situation until it is resolved</small></div></li>
+          </ul>
 
         </div>
 
@@ -156,7 +137,7 @@ import { TranslatePageDirective } from '../../shared/directives/translate-page.d
             }}
           </button>
 
-          <a href="/prototype" style="display:block;margin:16px 0;text-align:center;color:#145c92;font-weight:700;text-decoration:underline">Ver prototipo IoT en vivo (sin iniciar sesión)</a>
+          <a class="prototype-link" href="/prototype"><span class="material-icons" aria-hidden="true">sensors</span>View the live IoT prototype (no sign-in)</a>
 
           <small class="copyright">
             © 2026 ResQ ·
