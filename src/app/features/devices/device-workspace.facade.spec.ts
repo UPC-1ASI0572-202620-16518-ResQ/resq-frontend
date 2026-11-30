@@ -113,12 +113,38 @@ describe('DeviceWorkspaceFacade ESP32 onboarding', () => {
     expect(loadDevices).toHaveBeenNthCalledWith(2, { buildingId: 'building-1' }, { page: 1, size: 100 });
     expect(projection.devices().map(device => device.id)).toEqual([record.device.id, 'page-two']);
   });
+
+  it('reports no current readings separately from an unknown network connection', async () => {
+    const facade = createFacade({});
+    await expect(firstValueFrom(facade.getOnboardingTelemetry('device-1')))
+      .resolves.toEqual({ measurements: 'empty', connection: 'unknown' });
+  });
+
+  it('reports a telemetry query error without simulating connectivity', async () => {
+    const facade = createFacade({
+      current: throwError(() => apiError(500, 'Service unavailable')),
+      connection: of({ deviceId: 'device-1', status: 'ONLINE', lastHeartbeatAt: new Date() }),
+    });
+    await expect(firstValueFrom(facade.getOnboardingTelemetry('device-1')))
+      .resolves.toEqual({ measurements: 'error', connection: 'ONLINE' });
+  });
+
+  it('preserves available telemetry when the connectivity query fails', async () => {
+    const facade = createFacade({
+      current: of([measurement('one', '2026-11-12T10:00:00Z')]),
+      connection: throwError(() => apiError(503, 'Service unavailable')),
+    });
+    await expect(firstValueFrom(facade.getOnboardingTelemetry('device-1')))
+      .resolves.toEqual({ measurements: 'available', connection: 'error' });
+  });
 });
 
 function createFacade(options: {
   getDeviceStatus?: () => Observable<DeviceMonitoringState | undefined>;
   history?: MonitoringMeasurement[];
   alertsFail?: boolean;
+  current?: Observable<MonitoringMeasurement[]>;
+  connection?: Observable<import('../connectivity/data-access/connectivity.gateway').DeviceConnectionState | undefined>;
 }, overrides: Record<string, unknown> = {}, projection = new BuildingStoreService()): DeviceWorkspaceFacade {
   const device = catalogDevice();
   const devices = {
@@ -129,10 +155,10 @@ function createFacade(options: {
   const buildings = { getBuildings: vi.fn(() => of(page([]))) };
   const monitoring = {
     getDeviceStatus: vi.fn(() => options.getDeviceStatus?.() ?? of(undefined)),
-    getCurrentMeasurements: vi.fn(() => of([])),
+    getCurrentMeasurements: vi.fn(() => options.current ?? of([])),
     getDeviceMeasurements: vi.fn(() => of(options.history ?? [])),
   };
-  const connectivity = { getDeviceConnectionStatus: vi.fn(() => of(undefined)) };
+  const connectivity = { getDeviceConnectionStatus: vi.fn(() => options.connection ?? of(undefined)) };
   const alerts = {
     getAlerts: vi.fn(() => options.alertsFail
       ? throwError(() => apiError(503, 'Alerts unavailable'))

@@ -39,7 +39,7 @@ export function buildEsp32Registration(
   };
 }
 
-export function isCompatibleEsp32(device: DeviceCatalogRecord): boolean {
+export function isCompatibleEsp32(device: Pick<DeviceCatalogRecord, 'externalReference' | 'capabilities'>): boolean {
   return device.externalReference?.sourceSystem.toLowerCase() === 'thingspeak' &&
     ESP32_CAPABILITIES.every(expected => device.capabilities.some(actual =>
       actual.code.toUpperCase() === expected.code && actual.kind === 'MEASUREMENT' &&

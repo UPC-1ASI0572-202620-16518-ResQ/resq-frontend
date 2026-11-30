@@ -87,6 +87,11 @@ export interface DeviceRegistrationOutcome {
   source: 'created' | 'existing' | 'recovered';
 }
 
+export interface OnboardingTelemetry {
+  measurements: 'available' | 'empty' | 'error';
+  connection: DeviceConnectionState['status'] | 'unknown' | 'error';
+}
+
 export interface DeviceFleetSummary {
   total: number;
   online: number;
@@ -351,6 +356,19 @@ export class DeviceWorkspaceFacade {
 
   findByExternalReference(reference: ExternalDeviceReferenceQuery) {
     return this.devices.loadByExternalReference(reference);
+  }
+
+  getOnboardingTelemetry(deviceId: string): Observable<OnboardingTelemetry> {
+    return forkJoin({
+      measurements: this.monitoring.getCurrentMeasurements({ deviceId }).pipe(
+        map(items => items.length ? 'available' as const : 'empty' as const),
+        catchError(() => of('error' as const)),
+      ),
+      connection: this.connectivity.getDeviceConnectionStatus(deviceId).pipe(
+        map(state => state?.status ?? 'unknown' as const),
+        catchError(() => of('error' as const)),
+      ),
+    });
   }
 
   registerReferencedDevice(

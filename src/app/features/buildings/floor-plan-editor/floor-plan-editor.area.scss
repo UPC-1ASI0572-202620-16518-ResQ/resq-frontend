@@ -313,6 +313,22 @@
 .esp32-capabilities li { color: var(--rq-text-2); font-size: 11px; }
 .esp32-capabilities li span { white-space: nowrap; }
 .esp32-registration-result { display: grid; gap: 6px; }
+.esp32-status {
+  display: grid;
+  gap: 6px;
+  color: var(--rq-text-2);
+  font-size: 13px;
+}
+.esp32-refresh {
+  justify-self: start;
+  padding: 8px;
+  border: 1px solid var(--rq-border-strong);
+  border-radius: 8px;
+  background: var(--rq-surface);
+  color: var(--rq-text-2);
+  font: inherit;
+  cursor: pointer;
+}
 @media (max-width: 480px) {
   .device-registration-dialog { padding: 18px; }
   .device-registration-dialog .device-kind-tabs,

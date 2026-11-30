@@ -48,7 +48,7 @@ import { FloorPlanHydrationService } from '../../../core/services/floor-plan-hyd
 import { SensorResponseService } from '../../../core/services/sensor-response.service';
 import { visualDevicePosition } from '../../../shared/utils/floor-plan-device.utils';
 import { visualPlacementForAssignedZone, isPointInsideVisualArea } from '../../../shared/utils/floor-plan-placement.utils';
-import { DeviceRegistrationOutcome, DeviceWorkspaceFacade } from '../../devices/device-workspace.facade';
+import { DeviceRegistrationOutcome, DeviceWorkspaceFacade, OnboardingTelemetry } from '../../devices/device-workspace.facade';
 import { BuildingFacade } from '../data-access/building.facade';
 import { Observable, catchError, finalize, map, of, switchMap } from 'rxjs';
 import {
@@ -166,6 +166,8 @@ export class FloorPlanEditorPage implements OnInit {
   readonly deviceFormError = signal('');
   readonly esp32Outcome = signal<DeviceRegistrationOutcome | undefined>(undefined);
   readonly esp32ActivationError = signal('');
+  readonly esp32Telemetry = signal<OnboardingTelemetry | undefined>(undefined);
+  private readonly esp32TelemetryRefresh = signal(0);
   readonly esp32Capabilities = ESP32_CAPABILITIES;
   readonly esp32Specifications = ESP32_SPECIFICATIONS;
   readonly esp32CanPlace = computed(() => {
@@ -324,6 +326,17 @@ export class FloorPlanEditorPage implements OnInit {
   private loadedFloorKey?: string;
 
   constructor() {
+    effect(onCleanup => {
+      this.esp32TelemetryRefresh();
+      const deviceId = this.deviceDialogOpen() ? this.esp32Outcome()?.record.device.id :
+        this.propertiesOpen() ? this.selectedEsp32()?.id : undefined;
+      this.esp32Telemetry.set(undefined);
+      if (!deviceId) return;
+      const request = this.deviceWorkspace.getOnboardingTelemetry(deviceId).subscribe(
+        result => this.esp32Telemetry.set(result),
+      );
+      onCleanup(() => request.unsubscribe());
+    });
     effect(() => {
       const buildingId = this.route.snapshot.paramMap.get('buildingId') ?? '';
       const floorId = this.route.snapshot.paramMap.get('floorId') ?? '';
@@ -347,6 +360,17 @@ export class FloorPlanEditorPage implements OnInit {
           }),
       }))));
     });
+  }
+
+  readonly selectedEsp32 = computed(() => {
+    const device = this.selectedDevice();
+    return device && isCompatibleEsp32({
+      externalReference: device.externalReferenceDetails, capabilities: device.capabilities,
+    }) ? device : undefined;
+  });
+
+  refreshEsp32Telemetry(): void {
+    this.esp32TelemetryRefresh.update(value => value + 1);
   }
 
   selectRegistrationCategory(category: RegistrationCategory): void {

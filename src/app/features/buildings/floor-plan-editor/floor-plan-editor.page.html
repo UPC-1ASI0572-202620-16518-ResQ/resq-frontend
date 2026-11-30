@@ -403,6 +403,7 @@
                 role="button"
                 [attr.aria-label]="deviceLabel(device)"
                 (keydown.enter)="selectDevice(device.id)"
+                (keydown.space)="$event.preventDefault(); selectDevice(device.id)"
                 (pointerdown)="beginDeviceDrag($event, device.id)"
               >
                 @if (deviceCategoryFor(device) === 'ACTUATOR') {
@@ -498,7 +499,16 @@
                 <mat-icon>close</mat-icon>
               </button>
             </header>
-            @if (selectedDevice() || selectedTool() === 'Device') {
+            @if (selectedEsp32(); as device) {
+              <section class="area-properties esp32-status">
+                <strong>{{ device.name }}</strong>
+                <span>Device registered</span>
+                <span>{{ device.administrativeStatus === 'ACTIVE' ? 'Device active' :
+                  device.administrativeStatus === 'RETIRED' ? 'Device retired' : 'Device inactive' }}</span>
+                <span><span>ThingSpeak reference registered</span> · {{ device.externalReference }}</span>
+                <ng-container [ngTemplateOutlet]="esp32TelemetryStatus" />
+              </section>
+            } @else if (selectedDevice() || selectedTool() === 'Device') {
               <section class="area-properties"><p>Selecciona un dispositivo y haz clic en cualquier parte del plano: área sin configurar, pasadizo o baño. Puedes arrastrarlo después. Su zona administrativa no cambia y la posición se sincroniza al guardar.</p></section>
             } @else if (selectedArea(); as area) {
               <section class="area-properties">
@@ -698,6 +708,7 @@
               @if (esp32ActivationError()) {
                 <p class="device-form-error" role="alert">{{ esp32ActivationError() }}</p>
               }
+              <ng-container [ngTemplateOutlet]="esp32TelemetryStatus" />
             } @else {
               @if (deviceDialogMode() === 'new') {
                 <label class="device-form-field">
@@ -835,3 +846,25 @@
     <a routerLink="/buildings">Back to Buildings</a>
   </div>
 }
+
+<ng-template #esp32TelemetryStatus>
+  <div class="esp32-status" role="status">
+    @if (esp32Telemetry(); as telemetry) {
+      <span>{{ telemetry.measurements === 'available' ? 'Telemetry available' :
+        telemetry.measurements === 'empty' ? 'No current measurements' : 'Unable to query telemetry' }}</span>
+      <span>
+        @switch (telemetry.connection) {
+          @case ('ONLINE') { Connectivity: online }
+          @case ('OFFLINE') { Connectivity: offline }
+          @case ('TIMEOUT') { Connectivity: timeout }
+          @case ('error') { Unable to query connectivity }
+          @default { Connectivity unknown }
+        }
+      </span>
+    } @else {
+      <span>Checking telemetry and connectivity…</span>
+    }
+  </div>
+  <button class="esp32-refresh" type="button" (click)="refreshEsp32Telemetry()"
+    [disabled]="!esp32Telemetry()">Refresh telemetry status</button>
+</ng-template>
