@@ -661,7 +661,7 @@
     <div class="editor-dialog-backdrop">
       <section class="editor-dialog device-registration-dialog" role="dialog" aria-modal="true"
         aria-labelledby="device-dialog-title" aria-describedby="device-dialog-hint"
-        cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="closeDeviceManager()">
+        cdkTrapFocus [cdkTrapFocusAutoCapture]="true">
         <h2 id="device-dialog-title" tabindex="-1" cdkFocusInitial><mat-icon aria-hidden="true">sensors</mat-icon> {{ deviceDialogMode() === 'new' ? 'Register device' : 'Select device' }}</h2>
         <p id="device-dialog-hint" class="device-dialog-hint">Select an active zone on this floor.</p>
 
@@ -696,7 +696,7 @@
           @if (registrationCategory() === 'ESP32') {
             @if (esp32Outcome(); as outcome) {
               <div class="esp32-registration-result" aria-live="polite">
-                <strong>{{ outcome.source === 'created' ? 'Device registered' : 'Existing reference found' }}</strong>
+                <strong #esp32Result tabindex="-1">{{ outcome.source === 'created' ? 'Device registered' : 'Existing reference found' }}</strong>
                 <span>{{ outcome.record.device.name }} · {{ outcome.record.device.deviceCode }}</span>
                 <span>{{ outcome.record.device.administrativeStatus === 'ACTIVE' ? 'Device active' :
                   outcome.record.device.administrativeStatus === 'RETIRED' ? 'Device retired' : 'Device inactive' }}</span>

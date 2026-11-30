@@ -228,7 +228,7 @@
 .device-registration-dialog {
   width: min(560px, 100%);
   box-sizing: border-box;
-  max-height: min(90vh, 760px);
+  max-height: min(90dvh, 850px);
   overflow-y: auto;
   background: var(--rq-surface);
 }
@@ -286,6 +286,10 @@
 }
 .device-registration-dialog .device-modal-actions {
   display: flex; justify-content: flex-end; gap: 9px; margin-top: 20px;
+  position: sticky;
+  bottom: -1px;
+  padding-block: 9px;
+  background: var(--rq-surface);
 }
 .device-registration-dialog button:disabled { opacity: .55; cursor: not-allowed; }
 .device-registration-dialog :is(button, input, select):focus-visible,
@@ -310,7 +314,14 @@
   border-radius: 8px;
   background: var(--rq-surface-2);
 }
-.esp32-capabilities li { color: var(--rq-text-2); font-size: 11px; }
+.esp32-capabilities li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 8px;
+  color: var(--rq-text-2);
+  font-size: 11px;
+}
 .esp32-capabilities li span { white-space: nowrap; }
 .esp32-registration-result { display: grid; gap: 6px; }
 .esp32-status {

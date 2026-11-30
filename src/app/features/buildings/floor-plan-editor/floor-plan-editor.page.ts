@@ -99,10 +99,16 @@ interface AssignmentConflict {
   ],
   templateUrl: './floor-plan-editor.page.html',
   styleUrls: ['./floor-plan-editor.page.scss', './floor-plan-editor.area.scss'],
+  host: { '(document:keydown.escape)': 'dismissDeviceDialogOnEscape($event)' },
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class FloorPlanEditorPage implements OnInit {
   @ViewChild('canvas') private canvas?: ElementRef<SVGSVGElement>;
+  private registrationResult?: HTMLElement;
+  @ViewChild('esp32Result') set esp32Result(result: ElementRef<HTMLElement> | undefined) {
+    this.registrationResult = result?.nativeElement;
+    if (result) queueMicrotask(() => result.nativeElement.focus());
+  }
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly store = inject(BuildingStoreService);
@@ -364,10 +370,12 @@ export class FloorPlanEditorPage implements OnInit {
 
   readonly selectedEsp32 = computed(() => {
     const device = this.selectedDevice();
-    return device && isCompatibleEsp32({
-      externalReference: device.externalReferenceDetails, capabilities: device.capabilities,
-    }) ? device : undefined;
+    return device && this.isEsp32(device) ? device : undefined;
   });
+
+  private isEsp32(device: Device): boolean {
+    return isCompatibleEsp32({ externalReference: device.externalReferenceDetails, capabilities: device.capabilities });
+  }
 
   refreshEsp32Telemetry(): void {
     this.esp32TelemetryRefresh.update(value => value + 1);
@@ -425,6 +433,12 @@ export class FloorPlanEditorPage implements OnInit {
 
   closeDeviceManager(): void {
     if (!this.deviceDialogBusy()) this.deviceDialogOpen.set(false);
+  }
+
+  dismissDeviceDialogOnEscape(event: Event): void {
+    if (!this.deviceDialogOpen()) return;
+    event.preventDefault();
+    this.closeDeviceManager();
   }
 
   setDeviceDialogMode(mode: 'new' | 'existing'): void {
@@ -600,6 +614,7 @@ export class FloorPlanEditorPage implements OnInit {
     ).subscribe({
       next: record => {
         this.esp32Outcome.set({ ...outcome, record });
+        this.registrationResult?.focus();
         if (this.store.devices().some(device => device.id === record.device.id)) {
           this.deviceWorkspace.projectPlanDevice(record);
         }
@@ -655,7 +670,7 @@ export class FloorPlanEditorPage implements OnInit {
         'Dispositivo registrado. Haz clic en un área, pasadizo, baño o cualquier punto del plano para colocarlo.', this.language.translateText('Close'), { duration: 6000 });
     }
     this.leftPanel.set('devices');
-    this.selectDevice(device.id);
+    this.selectDevice(device.id, !esp32 || !!device.floorPlanPosition || !!area);
     return true;
   }
 
@@ -1310,6 +1325,7 @@ export class FloorPlanEditorPage implements OnInit {
     return deviceDefinition(device.type).category;
   }
   deviceLetter(device: Device): string {
+    if (this.isEsp32(device)) return '32';
     return (
       {
         Temperature: 'T',
