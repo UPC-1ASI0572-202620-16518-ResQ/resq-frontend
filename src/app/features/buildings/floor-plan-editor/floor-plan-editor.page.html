@@ -33,7 +33,7 @@
           type="button"
           [class.active]="selectedTool() === tool.name"
           [attr.aria-pressed]="selectedTool() === tool.name"
-          [attr.aria-label]="tool.name + ' tool'"
+          [attr.aria-label]="tool.name"
           (click)="selectTool(tool.name)"
         >
           <mat-icon>{{ tool.icon }}</mat-icon
@@ -74,7 +74,6 @@
         <header>
           <div>
             <h2>Plan elements</h2>
-            <p>Organize the canvas context</p>
           </div>
           <mat-icon>tune</mat-icon>
         </header>
@@ -153,13 +152,13 @@
               [class.active]="deviceCategory() === 'SENSOR'"
               (click)="deviceCategory.set('SENSOR')"
             >
-              Sensores</button
+              Sensors</button
             ><button
               type="button"
               [class.active]="deviceCategory() === 'ACTUATOR'"
               (click)="deviceCategory.set('ACTUATOR')"
             >
-              Actuadores</button
+              Actuators</button
             ><button
               type="button"
               [class.active]="deviceCategory() === 'DISPLAY'"
@@ -236,9 +235,7 @@
         [class.pan-cursor]="selectedTool() === 'Pan'"
       >
         <div class="canvas-title">
-          <span
-            ><b>{{ selectedTool() }}</b> tool</span
-          ><small>Logical canvas: 1000 × 500</small>
+          <b>{{ selectedTool() }}</b>
         </div>
         <svg
           #canvas
@@ -501,7 +498,7 @@
                 <ng-container [ngTemplateOutlet]="esp32TelemetryStatus" />
               </section>
             } @else if (selectedDevice() || selectedTool() === 'Device') {
-              <section class="area-properties"><p>Selecciona un dispositivo y haz clic en cualquier parte del plano: área sin configurar, pasadizo o baño. Puedes arrastrarlo después. Su zona administrativa no cambia y la posición se sincroniza al guardar.</p></section>
+              <section class="area-properties"><p>Select a device and choose a position on the plan. You can drag it later. Moving a marker keeps its assigned zone.</p></section>
             } @else if (selectedArea(); as area) {
               <section class="area-properties">
                 <h3>Area information</h3>
@@ -691,7 +688,7 @@
           } @else if (registrationCategory() === 'ESP32') {
             <p class="device-form-help">{{ building()?.name }} · {{ floor()?.name }}</p>
           } @else {
-            <p class="device-form-help">La zona administrativa no limita dónde dibujar el icono. Tras registrar, colócalo en cualquier lugar del plano y guarda.</p>
+            <p class="device-form-help">After registration, place the device on the plan and save its position.</p>
           }
           @if (registrationCategory() === 'ESP32') {
             @if (esp32Outcome(); as outcome) {
@@ -748,52 +745,52 @@
             <p class="device-form-help">A registered Channel ID does not start telemetry import. Readings appear only when the server is configured for this device.</p>
           } @else if (deviceDialogMode() === 'existing') {
             <label class="device-form-field">
-              <span>Dispositivo registrado <strong>*</strong></span>
+              <span>Registered device <strong>*</strong></span>
               <select [(ngModel)]="existingDeviceId" [disabled]="deviceDialogBusy()">
-                <option value="">Selecciona un dispositivo compatible</option>
+                <option value="">Select a compatible device</option>
                 @for (row of existingDeviceCandidates(); track row.catalog.id) {
                   <option [value]="row.catalog.id">{{ row.catalog.name }} · {{ row.catalog.deviceCode }}</option>
                 }
               </select>
             </label>
             @if (!existingDeviceCandidates().length) {
-              <p class="device-form-help">No hay dispositivos registrados de esta categoría para la zona seleccionada.</p>
+              <p class="device-form-help">No compatible devices are assigned to this zone.</p>
             }
           } @else {
             <label class="device-form-field">
-              <span>Nombre del dispositivo <strong>*</strong></span>
-              <input [(ngModel)]="newDeviceName" [disabled]="deviceDialogBusy()" placeholder="Ej. Sensor de gas A" autocomplete="off" />
+              <span>Device name <strong>*</strong></span>
+              <input [(ngModel)]="newDeviceName" [disabled]="deviceDialogBusy()" autocomplete="off" />
             </label>
             <label class="device-form-field">
-              <span>Código del dispositivo <strong>*</strong></span>
-              <input [(ngModel)]="newDeviceCode" [disabled]="deviceDialogBusy()" placeholder="Ej. GAS_SENSOR_A" autocomplete="off" />
-              <small>Solo letras ASCII, números, guiones y guiones bajos; sin espacios.</small>
+              <span>Device code <strong>*</strong></span>
+              <input [(ngModel)]="newDeviceCode" [disabled]="deviceDialogBusy()" autocomplete="off" />
+              <small>Use letters, numbers, hyphens or underscores, without spaces.</small>
             </label>
             @if (deviceCategory() === 'SENSOR') {
               <label class="device-form-field">
-                <span>Variable de medición <strong>*</strong></span>
+                <span>Measurement variable <strong>*</strong></span>
                 <select [ngModel]="newDeviceVariable" (ngModelChange)="updateSensorVariable($event)" [disabled]="deviceDialogBusy()">
                   @for (variable of sensorVariables; track variable.code) {
-                    <option [value]="variable.code">{{ variable.label }} · {{ variable.code }}</option>
+                    <option [value]="variable.code">{{ variable.label }}</option>
                   }
                 </select>
               </label>
               <label class="device-form-field">
-                <span>Unidad de medición <strong>*</strong></span>
-                <input [(ngModel)]="newDeviceUnit" [disabled]="deviceDialogBusy()" placeholder="Ej. ppm" />
+                <span>Measurement unit <strong>*</strong></span>
+                <input [(ngModel)]="newDeviceUnit" [disabled]="deviceDialogBusy()" />
               </label>
             } @else if (deviceCategory() === 'ACTUATOR') {
               <label class="device-form-field">
-                <span>Capacidad de actuación <strong>*</strong></span>
+                <span>Actuation capability <strong>*</strong></span>
                 <select [(ngModel)]="newDeviceVariable" [disabled]="deviceDialogBusy()">
                   @for (capability of actuatorCapabilities; track capability.code) {
                     <option [value]="capability.code">{{ capability.label }}</option>
                   }
                 </select>
               </label>
-              <p class="device-form-help">Registrar una capacidad no implica que el hardware haya ejecutado alguna acción.</p>
+              <p class="device-form-help">Registration adds the capability to the catalog. Hardware operation is separate.</p>
             } @else {
-              <p class="device-form-help">El display OLED usará <code>LOCAL_STATUS_DISPLAY</code> como capacidad <code>ACTUATION</code>, clasificada visualmente como display.</p>
+              <p class="device-form-help">The OLED is registered as a local status display.</p>
             }
           }
           @if (deviceFormError()) {

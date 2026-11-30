@@ -199,17 +199,17 @@ export class FloorPlanEditorPage implements OnInit {
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(space.id),
   ));
   readonly sensorVariables = [
-    { code: 'TEMPERATURE', label: 'Temperatura (°C)' },
+    { code: 'TEMPERATURE', label: 'Temperature (°C)' },
     { code: 'GAS_PPM', label: 'Gas (ppm)' },
-    { code: 'SMOKE_PPM', label: 'Humo (ppm)' },
-    { code: 'HUMIDITY', label: 'Humedad (%)' },
-    { code: 'MOTION', label: 'Movimiento (eventos)' },
+    { code: 'SMOKE_PPM', label: 'Smoke (ppm)' },
+    { code: 'HUMIDITY', label: 'Humidity (%)' },
+    { code: 'MOTION', label: 'Motion (events)' },
   ];
   readonly actuatorCapabilities = [
-    { code: 'AUDIBLE_ALARM', label: 'Alarma sonora' },
-    { code: 'VISUAL_STATUS_SIGNALING', label: 'Señalización visual / LED' },
-    { code: 'ENVIRONMENTAL_VENTILATION', label: 'Ventilación / HVAC' },
-    { code: 'MECHANICAL_SERVO', label: 'Servomotor' },
+    { code: 'AUDIBLE_ALARM', label: 'Audible alarm' },
+    { code: 'VISUAL_STATUS_SIGNALING', label: 'Visual signaling / LED' },
+    { code: 'ENVIRONMENTAL_VENTILATION', label: 'Ventilation / HVAC' },
+    { code: 'MECHANICAL_SERVO', label: 'Servo motor' },
   ];
   existingDeviceId = '';
   newDeviceName = '';
@@ -474,7 +474,7 @@ export class FloorPlanEditorPage implements OnInit {
     this.deviceWorkspace.loadFleet().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       error: () => {
         if (this.registrationCategory() !== 'ESP32') {
-          this.deviceFormError.set('No se pudo cargar el catálogo de dispositivos existentes.');
+          this.deviceFormError.set('Unable to load registered devices.');
         }
       },
     });
@@ -492,7 +492,7 @@ export class FloorPlanEditorPage implements OnInit {
         this.deviceFormError.set('Select an active zone on this floor.');
         return;
       }
-      this.deviceFormError.set('Selecciona cualquier zona real de este piso. Si aún no existe, créala en Áreas.');
+      this.deviceFormError.set('Select an active zone on this floor.');
       return;
     }
     if (this.registrationCategory() === 'ESP32') {
@@ -502,7 +502,7 @@ export class FloorPlanEditorPage implements OnInit {
     if (this.deviceDialogMode() === 'existing') {
       const candidate = this.existingDeviceCandidates().find(row => row.catalog.id === this.existingDeviceId);
       if (!candidate || candidate.catalog.assignment.zoneId !== zoneId) {
-        this.deviceFormError.set('Selecciona un dispositivo existente de la zona elegida y de la categoría correcta.');
+        this.deviceFormError.set('Select a compatible device in the selected zone.');
         return;
       }
       this.placeDeviceInitial(candidate.catalog.id);
@@ -516,21 +516,21 @@ export class FloorPlanEditorPage implements OnInit {
     const variable = this.newDeviceVariable.trim().toUpperCase();
     const capabilityCode = category === 'DISPLAY' ? 'LOCAL_STATUS_DISPLAY' : variable;
     const unit = this.newDeviceUnit.trim();
-    if (!name) { this.deviceFormError.set('Ingresa el nombre del dispositivo.'); return; }
+    if (!name) { this.deviceFormError.set('Enter a device name of up to 120 characters.'); return; }
     if (!/^[A-Za-z0-9_-]+$/.test(code)) {
-      this.deviceFormError.set('El código solo admite letras ASCII, números, guiones y guiones bajos. Ejemplo: GAS_SENSOR_A.');
+      this.deviceFormError.set('Use up to 64 ASCII letters, digits, hyphens or underscores for the code.');
       return;
     }
     if (!/^[A-Z][A-Z0-9_]*$/.test(capabilityCode)) {
-      this.deviceFormError.set('Selecciona un código de capacidad válido.');
+      this.deviceFormError.set('Select a valid capability.');
       return;
     }
     if (category === 'SENSOR' && !unit) {
-      this.deviceFormError.set('Indica la unidad de la medición.');
+      this.deviceFormError.set('Enter the measurement unit.');
       return;
     }
     if (category === 'ACTUATOR' && !this.actuatorCapabilities.some(item => item.code === capabilityCode)) {
-      this.deviceFormError.set('Selecciona una capacidad de actuación válida.');
+      this.deviceFormError.set('Select a valid actuation capability.');
       return;
     }
 
@@ -556,17 +556,17 @@ export class FloorPlanEditorPage implements OnInit {
             this.newDeviceName = '';
             this.newDeviceCode = '';
           } else {
-            this.deviceFormError.set('Registrado en el servidor, pero no se pudo actualizar la lista. Recarga antes de intentar otra vez.');
+            this.deviceFormError.set('Device registered. Refresh the catalog before retrying.');
           }
         },
         error: () => {
           this.deviceDialogBusy.set(false);
-          this.deviceFormError.set('Dispositivo registrado; no se pudo actualizar la lista. Recarga antes de volver a registrarlo.');
+          this.deviceFormError.set('Device registered. Refresh the catalog before retrying.');
         },
       }),
       error: (error: { message?: string }) => {
         this.deviceDialogBusy.set(false);
-        this.deviceFormError.set(error.message ?? 'No se pudo registrar el dispositivo.');
+        this.deviceFormError.set(error.message ?? 'Unable to register the device.');
       },
     });
   }
@@ -659,7 +659,7 @@ export class FloorPlanEditorPage implements OnInit {
     const device = this.store.devices().find((item) => item.id === deviceId);
     const zone = this.registrationZones().find((item) => item.id === device?.spaceId);
     if (!device || !zone) {
-      this.snackBar.open('Dispositivo sin zona en este piso. Comprueba su asignación en Dispositivos.', 'Cerrar', { duration: 4500 });
+      this.showEditorNotice('Check the device assignment. It must have a zone on this floor.', 4500);
       return false;
     }
     // The projection effect may not have run yet after loadFleet(). Attach it immediately.
@@ -672,15 +672,19 @@ export class FloorPlanEditorPage implements OnInit {
       this.moveDeviceLocally(device.id, zone.id, point);
       this.store.updateDevicePosition(this.building()!.id, this.floor()!.id, zone.id, device.id, point);
       this.hasUnsavedChanges.set(true);
-      this.snackBar.open(esp32 ? this.language.translateText('Save the floor plan to synchronize the ESP32 position.') :
-        'Dispositivo registrado. Guarda el plano para sincronizar su posición.', this.language.translateText('Close'), { duration: 4000 });
+      this.showEditorNotice(esp32 ? 'Save the floor plan to synchronize the ESP32 position.' :
+        'Save the floor plan to synchronize the device position.', 4000);
     } else if (!device.floorPlanPosition) {
-      this.snackBar.open(esp32 ? this.language.translateText('Choose a point on the floor plan to place the ESP32.') :
-        'Dispositivo registrado. Haz clic en un área, pasadizo, baño o cualquier punto del plano para colocarlo.', this.language.translateText('Close'), { duration: 6000 });
+      this.showEditorNotice(esp32 ? 'Choose a point on the floor plan to place the ESP32.' :
+        'Choose a point on the floor plan to place the device.', 6000);
     }
     this.leftPanel.set('devices');
     this.selectDevice(device.id, !esp32 || !!device.floorPlanPosition || !!area);
     return true;
+  }
+
+  private showEditorNotice(message: string, duration: number): void {
+    this.snackBar.open(this.language.translateText(message), this.language.translateText('Close'), { duration });
   }
 
   ngOnInit(): void {
@@ -1584,9 +1588,7 @@ export class FloorPlanEditorPage implements OnInit {
     const device = this.selectedDevice();
     const placement = visualPlacementForAssignedZone(device, point, this.spaces());
     if (!placement) {
-      this.snackBar.open('Selecciona un dispositivo con zona real y una posición dentro del plano.', 'Cerrar', {
-        duration: 3500,
-      });
+      this.showEditorNotice('Select a device assigned to a zone and choose a point within the plan.', 3500);
       return;
     }
     // Physical coordinates are independent of the zone's drawn polygon and risk state.
@@ -1597,7 +1599,7 @@ export class FloorPlanEditorPage implements OnInit {
     const floor = this.floor();
     if (building && floor) this.store.updateDevicePosition(building.id, floor.id, placement.zoneId, device!.id, placement.position);
     this.selectedTool.set('Select');
-    this.snackBar.open('Dispositivo ubicado. Guarda el plano para sincronizar la posición.', 'Cerrar', { duration: 3500 });
+    this.showEditorNotice('Save the floor plan to synchronize the device position.', 3500);
   }
 
   private finishDeviceDrag(drag: DragState): void {
@@ -1609,9 +1611,7 @@ export class FloorPlanEditorPage implements OnInit {
       this.undoStack.pop();
       this.hasUnsavedChanges.set(drag.dirtyBefore ?? false);
       this.updateHistoryState();
-      this.snackBar.open('Suelta el dispositivo dentro del lienzo del piso.', 'Cerrar', {
-        duration: 3500,
-      });
+      this.showEditorNotice('Drop the device within the floor plan.', 3500);
       return;
     }
     this.moveDeviceLocally(original.id, placement.zoneId, placement.position);

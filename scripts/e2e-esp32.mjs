@@ -168,7 +168,7 @@ try {
         variableType: 'TEMPERATURE_C', measurementValue: { value: 23, unit: 'C' }, measuredAt: now, recordedAt: now,
       }] : []);
     }
-    if (/\/(alerts|incidents|risk-detections)$/.test(path)) return fulfill(pageOf([]));
+    if (/\/(alerts|incidents|risk-detections|risk-detection\/rules)$/.test(path)) return fulfill([]);
     return fulfill({}, 404);
   });
 
@@ -186,6 +186,8 @@ try {
 
   await page.goto(url + editorPath, { waitUntil: 'domcontentloaded' });
   await text('Floor plan synchronized with the server.').waitFor();
+  await button('Pan').waitFor();
+  await page.getByRole('checkbox', { name: 'Snap', exact: true }).waitFor();
   await button('Areas').click();
   await button('Add ESP32').waitFor();
   await screenshot('01-add-esp32');
@@ -299,13 +301,13 @@ try {
   otherZone = false;
   await button('Devices').first().click();
   for (const [index, [category, expected]] of [
-    ['Sensor', 'Variable de medición'], ['Actuator', 'Capacidad de actuación'], ['Display / OLED', 'LOCAL_STATUS_DISPLAY'],
+    ['Sensor', 'Measurement variable'], ['Actuator', 'Actuation capability'], ['Display / OLED', 'The OLED is registered as a local status display.'],
   ].entries()) {
     await button('Add device').click();
     await button(category).click();
     await dialog().getByText(expected, { exact: false }).waitFor();
-    await dialog().getByRole('textbox', { name: /Nombre del dispositivo/ }).fill('Generic test ' + index);
-    await dialog().getByRole('textbox', { name: /Código del dispositivo/ }).fill('GENERIC_TEST_' + index);
+    await dialog().getByRole('textbox', { name: /Device name/ }).fill('Generic test ' + index);
+    await dialog().getByRole('textbox', { name: /Device code/ }).fill('GENERIC_TEST_' + index);
     await dialog().getByRole('button', { name: 'Register device', exact: true }).click();
     await dialog().waitFor({ state: 'hidden' });
     await button('Close properties').click();
@@ -314,8 +316,15 @@ try {
   await page.evaluate(() => localStorage.setItem('resq-language', 'es'));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('heading', { name: 'Editor de planos', exact: true }).waitFor();
+  await button('Desplazar').waitFor();
+  await button('Borrar plano').waitFor();
+  await page.getByRole('checkbox', { name: 'Cuadrícula', exact: true }).waitFor();
+  await page.getByRole('checkbox', { name: 'Ajustar a la cuadrícula', exact: true }).waitFor();
   await button('Agregar ESP32').click();
   await text('Capacidades de medición').waitFor();
+  await button('Actuador').waitFor();
+  await button('Pantalla / OLED').waitFor();
   assert(await page.evaluate(() => document.querySelector('.device-registration-dialog').getBoundingClientRect().right <= innerWidth));
   await screenshot('10-mobile-es');
   await page.keyboard.press('Escape');
@@ -332,6 +341,14 @@ try {
   await button('Agregar ESP32').click();
   await text('Este piso no tiene zonas activas. Crea y guarda una zona desde Áreas y luego vuelve aquí.').waitFor();
   assert.equal(await page.getByRole('dialog').getByRole('button', { name: 'Registrar dispositivo' }).isDisabled(), true);
+  noZones = false;
+  zoneDisabled = false;
+  const monitoringPath = '/monitoring/' + IDs.building + '/floors/' + IDs.floor;
+  await page.goto(url + monitoringPath, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('heading', { name: 'Monitoreo de pisos', exact: true }).waitFor();
+  await page.evaluate(() => localStorage.setItem('resq-language', 'en'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('heading', { name: 'Floor Monitoring', exact: true }).waitFor();
   assert.deepEqual(unexpectedWrites, []);
   assert.deepEqual(pageErrors, []);
   console.log('ESP32 browser scenario passed (all API responses mocked).');
