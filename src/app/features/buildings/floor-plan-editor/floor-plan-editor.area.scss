@@ -333,6 +333,15 @@
   background: var(--rq-critical-soft); border: 1px solid var(--rq-critical-200);
   padding: 9px 10px; border-radius: 7px; margin: 0;
 }
+.device-registration-dialog .label-with-tip { display: inline-flex; align-items: center; gap: 6px; }
+.device-registration-dialog .device-form-warning {
+  font-size: 12px; line-height: 1.5; color: var(--rq-warning-strong);
+  background: var(--rq-warning-soft); border: 1px solid var(--rq-warning-200);
+  padding: 9px 10px; border-radius: 7px; margin: 0;
+}
+.device-registration-dialog .device-form-warning b { margin: 0 2px 0 4px; }
+.device-registration-dialog .device-form-warning > span + b + span { margin-left: 4px; }
+.device-registration-dialog .device-form-warning a { color: var(--rq-primary-strong); font-weight: 700; margin-left: 4px; }
 .device-registration-dialog .device-modal-actions {
   display: flex; justify-content: flex-end; gap: 9px; margin-top: 20px;
   position: sticky;

@@ -721,6 +721,30 @@
                   </label>
                 </div>
                 <p class="device-form-help">{{ esp32Specifications.manufacturer }} · {{ esp32Specifications.model }}</p>
+              } @else {
+                <label class="device-form-field">
+                  <span class="label-with-tip">Registered ESP32
+                    <resq-help-tip label="Why choose from a list?">Pick the ESP32 by its name and zone. ResQ fills in its ThingSpeak Channel ID for you, so you do not need to type any code.</resq-help-tip>
+                  </span>
+                  <select [ngModel]="registeredEsp32Id()" (ngModelChange)="selectRegisteredEsp32($event)" [disabled]="deviceDialogBusy() || fleetLoading()">
+                    <option value="">{{ fleetLoading() ? 'Loading registered devices…' : 'Select a registered ESP32' }}</option>
+                    @for (row of registeredEsp32Devices(); track row.catalog.id) {
+                      <option [value]="row.catalog.id">{{ esp32OptionLabel(row) }}</option>
+                    }
+                  </select>
+                </label>
+                @if (!fleetLoading() && !registeredEsp32Devices().length) {
+                  <p class="device-form-help">No ESP32 is registered in your organization yet. Use Register new.</p>
+                }
+                @if (registeredEsp32(); as picked) {
+                  @if (registeredEsp32InOtherZone()) {
+                    <p class="device-form-warning" role="status">
+                      <span>This ESP32 is assigned to another zone:</span> <b>{{ picked.location.zoneName || picked.location.buildingName }}</b>.
+                      <span>To place it here, open the device, change its assignment to this zone and come back.</span>
+                      <a [routerLink]="['/devices', picked.catalog.id]">Open device</a>
+                    </p>
+                  }
+                }
               }
               <label class="device-form-field">
                 <span>ThingSpeak Channel ID <strong aria-hidden="true">*</strong></span>

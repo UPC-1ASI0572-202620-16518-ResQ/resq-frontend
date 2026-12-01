@@ -48,7 +48,8 @@ import { FloorPlanRemoteService } from '../../../core/services/floor-plan-remote
 import { FloorPlanHydrationService } from '../../../core/services/floor-plan-hydration.service';
 import { visualDevicePosition } from '../../../shared/utils/floor-plan-device.utils';
 import { visualPlacementForAssignedZone, isPointInsideVisualArea } from '../../../shared/utils/floor-plan-placement.utils';
-import { DeviceRegistrationOutcome, DeviceWorkspaceFacade, OnboardingTelemetry } from '../../devices/device-workspace.facade';
+import { DeviceRegistrationOutcome, DeviceWorkspaceFacade, DeviceWorkspaceRow, OnboardingTelemetry } from '../../devices/device-workspace.facade';
+import { HelpTipComponent } from '../../../shared/ui/help-tip.component';
 import { BuildingFacade } from '../data-access/building.facade';
 import { Observable, catchError, finalize, map, of, switchMap } from 'rxjs';
 import {
@@ -96,6 +97,7 @@ interface AssignmentConflict {
     MatIconModule,
     MatSnackBarModule,
     A11yModule,
+    HelpTipComponent,
   ],
   templateUrl: './floor-plan-editor.page.html',
   styleUrls: ['./floor-plan-editor.page.scss', './floor-plan-editor.area.scss'],
@@ -188,6 +190,15 @@ export class FloorPlanEditorPage implements OnInit {
   esp32Name = '';
   esp32Code = '';
   esp32Channel = '';
+  /** Registered ESP32 picked from the list in "Use existing" mode; it fills the Channel ID. */
+  readonly registeredEsp32Id = signal('');
+  readonly fleetLoading = signal(false);
+  /** ESP32 nodes already registered in the organization, so nobody has to type a Channel ID. */
+  readonly registeredEsp32Devices = computed(() => this.deviceWorkspace.rows()
+    .filter(row => isCompatibleEsp32(row.catalog) && row.catalog.administrativeStatus !== 'RETIRED')
+    .sort((a, b) => a.catalog.name.localeCompare(b.catalog.name)));
+  readonly registeredEsp32 = computed(() =>
+    this.registeredEsp32Devices().find(row => row.catalog.id === this.registeredEsp32Id()));
   private esp32Suffix = '';
   /** Only persisted zones for the current floor; risk status is never an assignment filter. */
   readonly registrationZones = computed(() => this.spaces().filter(space =>
@@ -425,6 +436,7 @@ export class FloorPlanEditorPage implements OnInit {
     this.esp32Outcome.set(undefined);
     this.esp32ActivationError.set('');
     this.esp32Channel = '';
+    this.registeredEsp32Id.set('');
     this.esp32Suffix = '';
     this.existingDeviceId = '';
     this.selectRegistrationCategory(category);
@@ -445,7 +457,7 @@ export class FloorPlanEditorPage implements OnInit {
   setDeviceDialogMode(mode: 'new' | 'existing'): void {
     this.deviceDialogMode.set(mode);
     this.deviceFormError.set('');
-    if (mode === 'existing' && this.registrationCategory() !== 'ESP32') this.loadExistingDevices();
+    if (mode === 'existing') this.loadExistingDevices();
   }
 
   changeRegistrationZone(zoneId: string): void {
@@ -469,7 +481,11 @@ export class FloorPlanEditorPage implements OnInit {
   }
 
   private loadExistingDevices(): void {
-    this.deviceWorkspace.loadFleet().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.fleetLoading.set(true);
+    this.deviceWorkspace.loadFleet().pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.fleetLoading.set(false)),
+    ).subscribe({
       error: () => {
         if (this.registrationCategory() !== 'ESP32') {
           this.deviceFormError.set('Unable to load registered devices.');
@@ -604,8 +620,32 @@ export class FloorPlanEditorPage implements OnInit {
     });
   }
 
+  /** Picking a registered ESP32 fills its Channel ID and, when it is on this floor, its zone. */
+  selectRegisteredEsp32(deviceId: string): void {
+    this.registeredEsp32Id.set(deviceId);
+    this.deviceFormError.set('');
+    const row = this.registeredEsp32();
+    if (!row) return;
+    this.esp32Channel = row.catalog.externalReference?.externalDeviceId ?? '';
+    const zoneId = row.catalog.assignment.zoneId;
+    if (zoneId && this.registrationZones().some(zone => zone.id === zoneId)) this.creationSpaceId.set(zoneId);
+  }
+
+  esp32OptionLabel(row: DeviceWorkspaceRow): string {
+    const place = [row.location.floorLabel, row.location.zoneName].filter(Boolean).join(' · ');
+    return `${row.catalog.name} (${row.catalog.deviceCode}) — ${place || row.location.buildingName}`;
+  }
+
+  /** The picked ESP32 belongs to a zone that is not the zone selected in the dialog. */
+  registeredEsp32InOtherZone(): boolean {
+    const row = this.registeredEsp32();
+    return !!row && row.catalog.assignment.zoneId !== this.creationSpaceId();
+  }
+
   changeEsp32Channel(value: string): void {
     this.esp32Channel = value;
+    const picked = this.registeredEsp32();
+    if (picked && picked.catalog.externalReference?.externalDeviceId !== value.trim()) this.registeredEsp32Id.set('');
     if (this.deviceFormError() === this.esp32ChannelError) this.deviceFormError.set('');
   }
 
