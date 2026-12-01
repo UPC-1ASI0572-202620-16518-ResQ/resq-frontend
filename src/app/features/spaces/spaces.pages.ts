@@ -384,7 +384,7 @@ export class SpacesPage {
           @if (showRuleForm()) {
             <form class="rule-form" (ngSubmit)="createRule()">
               <label>Risk type code<input name="riskTypeCode" [(ngModel)]="ruleRiskType" required pattern="[A-Za-z][A-Za-z0-9_]*" placeholder="GAS_LEAK" /></label>
-              <label>Severity<select name="severityCode" [(ngModel)]="ruleSeverity"><option>Info</option><option>Warning</option><option>Critical</option></select></label>
+              <label>Severity<select name="severityCode" [(ngModel)]="ruleSeverity"><option value="Info">Info</option><option value="Warning">Warning</option><option value="Critical">Critical</option></select></label>
               <label>Variable type<input name="variableType" [(ngModel)]="ruleVariableType" required pattern="[A-Za-z][A-Za-z0-9_]*" placeholder="GAS_PPM" list="zone-variable-types" /></label>
               <datalist id="zone-variable-types">@for (code of availableVariableTypes(); track code) {<option [value]="code"></option>}</datalist>
               <label>Operator<select name="operator" [(ngModel)]="ruleOperator">@for (operator of operators; track operator) {<option [value]="operator">{{ operatorLabel(operator) }}</option>}</select></label>
