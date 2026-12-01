@@ -446,7 +446,7 @@ describe('SpaceDetailPage monitoring configuration', () => {
       throwError(() => ({ status: 400, message: 'Invalid threshold rule.' })),
     );
 
-    page.ruleRiskType = 'FIRE';
+    page.editRule(existingRule);
     page.ruleSeverity = 'Critical';
     page.ruleVariableType = 'TEMPERATURE_C';
     page.ruleThreshold = 23;
@@ -454,7 +454,81 @@ describe('SpaceDetailPage monitoring configuration', () => {
 
     expect(page.ruleBusy()).toBe(false);
     expect(page.rules()).toEqual([existingRule]);
-    expect(snackBar.open).toHaveBeenCalledWith('Invalid threshold rule.', 'Close', { duration: 3500 });
+    expect(page.ruleError()).toBe('Invalid threshold rule.');
+    expect(page.showRuleForm()).toBe(true);
+    expect(page.editingRuleId()).toBe(existingRule.ruleId);
+    expect(page.ruleThreshold).toBe(23);
+    expect(snackBar.open).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { ruleThreshold: Infinity },
+    { ruleRiskType: 'INVALID-CODE' },
+    { ruleVariableType: 'ALARM_BUZZER' },
+    { ruleOperator: 'UNKNOWN' },
+    { ruleSeverity: 'Severe' },
+  ])('keeps invalid edits in the form without saving (%j)', (change) => {
+    const { page, savedCalls } = setup({
+      profile: { zoneId, source: 'ZONE_OVERRIDE', rules: [temperatureRule] },
+    });
+    page.editRule(temperatureRule);
+    Object.assign(page, change);
+    page.createRule();
+    expect(savedCalls).toEqual([]);
+    expect(page.showRuleForm()).toBe(true);
+    expect(page.ruleError()).toBeTruthy();
+  });
+
+  it('prevents removal of the last rule and keeps editing available', () => {
+    const { fixture, page, savedCalls } = setup({
+      profile: { zoneId, source: 'ZONE_OVERRIDE', rules: [temperatureRule] },
+    });
+    page.closeRuleForm();
+    fixture.detectChanges();
+    const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('.rule-list button')];
+    expect(buttons.find((button) => button.textContent?.trim() === 'Remove rule')?.disabled).toBe(true);
+    expect(buttons.find((button) => button.textContent?.trim() === 'Edit rule')?.disabled).toBe(false);
+    expect(fixture.nativeElement.textContent).toContain('A zone profile must keep at least one rule.');
+    page.toggleRule(temperatureRule);
+    expect(savedCalls).toEqual([]);
+  });
+
+  it('requires a profile reload after an unconfirmed replacement and preserves the edit', () => {
+    const { page, monitoringGateway, snackBar } = setup({
+      profile: { zoneId, source: 'ZONE_OVERRIDE', rules: [temperatureRule] },
+    });
+    monitoringGateway.saveZoneProfile.mockReturnValueOnce(of({ zoneId, source: 'ZONE_OVERRIDE', rules: [] }));
+    page.editRule(temperatureRule);
+    page.ruleThreshold = 40;
+    page.createRule();
+    expect(page.profileUnconfirmed()).toBe(true);
+    expect(page.rules()).toEqual([temperatureRule]);
+    expect(page.ruleThreshold).toBe(40);
+    expect(snackBar.open).not.toHaveBeenCalled();
+    page.createRule();
+    expect(monitoringGateway.saveZoneProfile).toHaveBeenCalledTimes(1);
+    page.loadRules();
+    expect(page.profileUnconfirmed()).toBe(false);
+    expect(page.ruleThreshold).toBe(40);
+  });
+
+  it('keeps the confirmed edit when an older cache request responds afterward', async () => {
+    const { page, monitoringGateway, zoneThresholds } = setup({
+      profile: { zoneId, source: 'ZONE_OVERRIDE', rules: [temperatureRule] },
+    });
+    const stale$ = new Subject<ZoneMonitoringProfile>();
+    monitoringGateway.getZoneProfile.mockReturnValueOnce(stale$);
+    zoneThresholds.invalidate(zoneId);
+    zoneThresholds.rulesFor(zoneId);
+    await Promise.resolve();
+    expect(monitoringGateway.getZoneProfile).toHaveBeenCalledTimes(2);
+
+    page.editRule(temperatureRule);
+    page.ruleThreshold = 40;
+    page.createRule();
+    stale$.next({ zoneId, source: 'ZONE_OVERRIDE', rules: [temperatureRule] });
+    stale$.complete();
+    expect(zoneThresholds.rulesFor(zoneId)[0].condition.threshold).toBe(40);
   });
 
   it('renders complete professional Spanish terminology and distinguishes ZONE_OVERRIDE from GLOBAL_FALLBACK', async () => {

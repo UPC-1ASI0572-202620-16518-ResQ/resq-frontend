@@ -9,7 +9,7 @@ import { DetectionRuleRecord } from '../../features/risk-detection/data-access/r
 @Injectable({ providedIn: 'root' })
 export class ZoneThresholdsService {
   private readonly profiles = signal<Record<string, DetectionRuleRecord[]>>({});
-  private readonly requested = new Set<string>();
+  private readonly requested = new Map<string, symbol | null>();
 
   constructor(@Inject(MONITORING_GATEWAY) private readonly monitoring: MonitoringGateway) {}
 
@@ -22,7 +22,7 @@ export class ZoneThresholdsService {
   invalidate(zoneId: string, rules?: DetectionRuleRecord[]): void {
     if (!zoneId) return;
     if (rules) {
-      this.requested.add(zoneId);
+      this.requested.set(zoneId, null);
       this.profiles.update((current) => ({ ...current, [zoneId]: [...rules] }));
       return;
     }
@@ -36,11 +36,19 @@ export class ZoneThresholdsService {
 
   private ensure(zoneId: string): void {
     if (this.requested.has(zoneId)) return;
-    this.requested.add(zoneId);
+    const request = Symbol();
+    this.requested.set(zoneId, request);
     queueMicrotask(() => {
+      if (this.requested.get(zoneId) !== request) return;
       this.monitoring.getZoneProfile(zoneId).subscribe({
-        next: (profile) => this.profiles.update((current) => ({ ...current, [zoneId]: profile.rules ?? [] })),
-        error: () => this.profiles.update((current) => ({ ...current, [zoneId]: [] })),
+        next: (profile) => {
+          if (this.requested.get(zoneId) !== request) return;
+          this.invalidate(zoneId, profile.rules);
+        },
+        error: () => {
+          if (this.requested.get(zoneId) !== request) return;
+          this.invalidate(zoneId, []);
+        },
       });
     });
   }
