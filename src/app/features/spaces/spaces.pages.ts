@@ -1,10 +1,14 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   inject,
+  Injector,
   OnInit,
   computed,
   signal,
+  viewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import {
@@ -42,6 +46,7 @@ import {
 import {
   MONITORING_GATEWAY,
   MonitoringGateway,
+  ZoneMonitoringRuleInput,
 } from '../monitoring/data-access/monitoring.gateway';
 import {
   DEVICE_GATEWAY,
@@ -388,15 +393,21 @@ export class SpacesPage {
                 ? 'Zone-specific rules active for ' + space()!.name + ' (ZONE_OVERRIDE).'
                 : 'Global fallback rules active for ' + space()!.name + ' (GLOBAL_FALLBACK).' }}</p>
             </div>
-            <button type="button" [disabled]="ruleBusy() || rulesLoading()" (click)="showRuleForm.set(!showRuleForm())">{{ showRuleForm() ? 'Cancel' : 'Add rule' }}</button>
+            <button type="button" [disabled]="ruleBusy() || rulesLoading() || !!rulesError() || showRuleForm()" (click)="openNewRule()">Add rule</button>
           </div>
           <p class="contract-note">{{ profileSource() === 'ZONE_OVERRIDE'
-            ? 'This zone uses its own monitoring profile and overrides global rules during server-side evaluation.'
-            : 'No zone-specific rules are saved yet. Adding a rule creates a zone profile that overrides the global fallback.' }}</p>
+            ? 'For each variable with zone rules, the server evaluates those rules. Other variables use global rules.'
+            : 'Saving a zone profile creates rules for this zone. Global rules stay in place.' }}</p>
           @if (showRuleForm()) {
-            <form class="rule-form" (ngSubmit)="createRule()">
+            <h4 id="zone-rule-form-title">{{ editingRuleId() ? 'Edit rule' : 'Add rule' }}</h4>
+            @if (editingRuleId()) {
+              <p class="contract-note" id="zone-rule-history-note">Changes apply to the current profile. Earlier incidents retain the rule and evidence that triggered their detection.</p>
+            }
+            <form class="rule-form" aria-labelledby="zone-rule-form-title" [attr.aria-busy]="ruleBusy()"
+              [attr.aria-describedby]="editingRuleId() ? 'zone-rule-history-note' : null"
+              [attr.inert]="ruleBusy() ? '' : null" (ngSubmit)="createRule()">
               <label>Risk type
-                <select name="riskTypePreset" [(ngModel)]="ruleRiskTypeChoice" (ngModelChange)="onRiskTypeChoiceChange($event)" required>
+                <select #ruleRiskSelect name="riskTypePreset" [(ngModel)]="ruleRiskTypeChoice" (ngModelChange)="onRiskTypeChoiceChange($event)" required>
                   <option value="" disabled>{{ selectRiskTypePlaceholder() }}</option>
                   @for (code of availableRiskTypes(); track code) {
                     <option [value]="code">{{ riskTypeOptionLabel(code) }}</option>
@@ -411,32 +422,64 @@ export class SpacesPage {
               <label>Measurement variable
                 @if (measurableCapabilities().length) {
                   <select name="variableType" [(ngModel)]="ruleVariableType" required>
+                    @if (editingRule(); as current) {
+                      @if (!appliesToZone(current)) {
+                        <option [value]="current.condition.variableType">{{ current.condition.variableType }}</option>
+                      }
+                    }
                     @for (capability of measurableCapabilities(); track capability.code) {
                       <option [value]="capability.code">{{ capabilityOptionLabel(capability) }}</option>
                     }
                   </select>
                 } @else {
-                  <input name="variableType" [(ngModel)]="ruleVariableType" required pattern="[A-Za-z][A-Za-z0-9_]*" maxlength="50" placeholder="TEMPERATURE_C" />
+                  <input name="variableType" [(ngModel)]="ruleVariableType" required maxlength="50" placeholder="TEMPERATURE_C" />
                 }
               </label>
               <label>Operator<select name="operator" [(ngModel)]="ruleOperator">@for (operator of operators; track operator) {<option [value]="operator">{{ operatorLabel(operator) }}</option>}</select></label>
-              <label>{{ selectedVariableUnit() ? 'Threshold (' + selectedVariableUnit() + ')' : 'Threshold' }}<input name="threshold" type="number" step="any" [(ngModel)]="ruleThreshold" required /></label>
-              <button type="submit" [disabled]="ruleBusy() || rulesLoading() || !ruleRiskType.trim() || !ruleVariableType.trim() || ruleThreshold === null">Save monitoring profile</button>
+              <label><span>Threshold @if (selectedVariableUnit(); as unit) {<span class="notranslate">({{ unit }})</span>}</span>
+                <input name="threshold" type="number" step="any" [(ngModel)]="ruleThreshold" required />
+              </label>
+              <div class="rule-actions">
+                <button type="submit" [disabled]="ruleBusy() || rulesLoading() || !!rulesError() || profileUnconfirmed() || !ruleRiskType.trim() || !ruleVariableType.trim() || ruleThreshold === null">{{ editingRuleId() ? 'Save changes' : 'Save monitoring profile' }}</button>
+                <button class="rule-secondary" type="button" [disabled]="ruleBusy()" (click)="closeRuleForm()">Cancel</button>
+              </div>
             </form>
             @if (isAlertFlagSelected()) {
               <p class="contract-note">{{ alertFlagNotice() }}</p>
             }
           }
+          @if (ruleError()) {<p class="contract-note rule-error" role="alert">{{ ruleError() }}</p>}
+          @if (profileUnconfirmed()) {
+            <p class="contract-note rule-error" role="alert">The server did not confirm the zone profile. Reload the profile before retrying.</p>
+            <button type="button" [disabled]="rulesLoading()" (click)="loadRules()">Reload profile</button>
+          }
           @if (rulesLoading()) {<p class="contract-note">Loading effective zone rules…</p>}
-          @if (rulesError()) {<p class="contract-note">{{ rulesError() }} <button type="button" (click)="loadRules()">Retry</button></p>}
+          @if (rulesError()) {<p class="contract-note">{{ rulesError() }} <button type="button" [disabled]="ruleBusy()" (click)="loadRules()">Retry</button></p>}
+          @if (rules().length === 1 && !rulesLoading() && !rulesError()) {
+            <p class="contract-note" id="zone-rule-removal-note">A zone profile must keep at least one rule. You can edit the last rule.</p>
+          }
           <div class="rule-list">
             @for (rule of rules(); track rule.ruleId) {
-              <article [class.inactive]="rule.status === 'INACTIVE'">
-                <div><b>{{ rule.riskTypeCode }}</b><small>{{ rule.ruleId }}</small></div>
-                <span>{{ rule.severityCode }}</span>
-                <div><b>{{ rule.condition.variableType }}</b><small>{{ operatorLabel(rule.condition.operator) }} {{ rule.condition.threshold }}</small></div>
-                <em>{{ appliesToZone(rule) ? 'Variable present in this zone' : 'Variable not present here' }}</em>
-                <button type="button" [disabled]="ruleBusy() || rulesLoading()" (click)="toggleRule(rule)">{{ profileSource() === 'ZONE_OVERRIDE' ? 'Remove rule' : 'Exclude from zone profile' }}</button>
+              <article [class.inactive]="rule.status === 'INACTIVE'" [class.editing]="editingRuleId() === rule.ruleId">
+                <div class="rule-risk">
+                  @if (riskName(rule.riskTypeCode); as name) {<b>{{ name }}</b>}
+                  <code>{{ rule.riskTypeCode }}</code>
+                  <resq-status-badge [status]="rule.severityCode" />
+                </div>
+                <div class="rule-measurement">
+                  <b>{{ measurementName(rule.condition.variableType) }}
+                    <span class="notranslate">{{ operatorLabel(rule.condition.operator) }} {{ rule.condition.threshold }} {{ measurementUnit(rule.condition.variableType) }}</span>
+                  </b>
+                  <code>{{ rule.condition.variableType }}</code>
+                  <small>{{ appliesToZone(rule) ? 'Variable present in this zone' : 'Variable not present here' }}</small>
+                </div>
+                <div class="rule-actions">
+                  <button class="rule-secondary" type="button" [disabled]="ruleBusy() || rulesLoading() || !!rulesError() || showRuleForm()" (click)="editRule(rule)"><mat-icon aria-hidden="true">edit</mat-icon><span>Edit rule</span></button>
+                  <button class="rule-danger" type="button" [disabled]="ruleBusy() || rulesLoading() || !!rulesError() || profileUnconfirmed() || showRuleForm() || rules().length === 1"
+                    [attr.aria-describedby]="rules().length === 1 ? 'zone-rule-removal-note' : null"
+                    (click)="toggleRule(rule)"><mat-icon aria-hidden="true">delete_outline</mat-icon><span>{{ profileSource() === 'ZONE_OVERRIDE' ? 'Remove rule' : 'Exclude from zone profile' }}</span></button>
+                </div>
+                <small class="rule-trace">Rule ID <code>{{ rule.ruleId }}</code></small>
               </article>
             } @empty {
               @if (!rulesLoading() && !rulesError()) {
@@ -467,6 +510,8 @@ export class SpaceDetailPage implements OnInit {
   private readonly deviceGateway = inject<DeviceGateway>(DEVICE_GATEWAY);
   private readonly zoneThresholds = inject(ZoneThresholdsService);
   private readonly language = inject(LanguageService);
+  private readonly injector = inject(Injector);
+  private readonly ruleRiskSelect = viewChild<ElementRef<HTMLSelectElement>>('ruleRiskSelect');
   readonly store = inject(BuildingStoreService);
   private readonly snack = inject(MatSnackBar);
   private readonly zoneDevices = signal<DeviceCatalogRecord[]>([]);
@@ -481,8 +526,12 @@ export class SpaceDetailPage implements OnInit {
   readonly rules = signal<DetectionRuleRecord[]>([]);
   readonly rulesLoading = signal(false);
   readonly rulesError = signal('');
+  readonly ruleError = signal('');
+  readonly profileUnconfirmed = signal(false);
   readonly ruleBusy = signal(false);
   readonly showRuleForm = signal(false);
+  readonly editingRuleId = signal<string | null>(null);
+  readonly editingRule = computed(() => this.rules().find((rule) => rule.ruleId === this.editingRuleId()));
   readonly profileSource = signal<'ZONE_OVERRIDE' | 'GLOBAL_FALLBACK'>('GLOBAL_FALLBACK');
   readonly operators: ComparisonOperator[] = [
     'GREATER_THAN',
@@ -510,9 +559,11 @@ export class SpaceDetailPage implements OnInit {
     this.ruleRiskType = choice === '__CUSTOM__' ? '' : choice;
   }
   riskTypeOptionLabel(code: string): string {
-    const lang = this.language.language();
-    const label = RISK_TYPE_LABELS[code]?.[lang];
+    const label = this.riskName(code);
     return label ? `${label} — ${code}` : code;
+  }
+  riskName(code: string): string | undefined {
+    return RISK_TYPE_LABELS[code]?.[this.language.language()];
   }
   selectRiskTypePlaceholder(): string {
     return this.language.language() === 'es' ? 'Selecciona un tipo de riesgo' : 'Select risk type';
@@ -550,13 +601,17 @@ export class SpaceDetailPage implements OnInit {
     this.measurableCapabilities().map((capability) => capability.code),
   );
   selectedVariableUnit(): string {
-    const selected = this.ruleVariableType.trim().toUpperCase();
-    const match = this.measurableCapabilities().find((item) => item.code === selected);
+    return this.measurementUnit(this.ruleVariableType);
+  }
+  measurementUnit(code: string): string {
+    const match = this.measurableCapabilities().find((item) => item.code === code.trim().toUpperCase());
     return formatMeasurementUnit(match?.unit);
   }
+  measurementName(code: string): string {
+    return MEASUREMENT_LABELS[code]?.[this.language.language()] ?? capabilityLabel(code);
+  }
   capabilityOptionLabel(capability: { code: string; unit?: string }): string {
-    const lang = this.language.language();
-    const label = MEASUREMENT_LABELS[capability.code]?.[lang] ?? capabilityLabel(capability.code);
+    const label = this.measurementName(capability.code);
     const unit = formatMeasurementUnit(capability.unit);
     return unit ? `${label} — ${capability.code} — ${unit}` : `${label} — ${capability.code}`;
   }
@@ -640,6 +695,7 @@ export class SpaceDetailPage implements OnInit {
   }
 
   private syncDefaultVariableType(): void {
+    if (this.editingRuleId()) return;
     const available = this.availableVariableTypes();
     if (!available.length) return;
     if (!this.ruleVariableType || !available.includes(this.ruleVariableType.trim().toUpperCase())) {
@@ -648,6 +704,7 @@ export class SpaceDetailPage implements OnInit {
   }
 
   loadRules(): void {
+    if (this.ruleBusy() || this.rulesLoading()) return;
     this.rulesLoading.set(true);
     this.rulesError.set('');
     const zoneId = this.route.snapshot.paramMap.get('spaceId') ?? '';
@@ -657,113 +714,160 @@ export class SpaceDetailPage implements OnInit {
         this.profileSource.set(profile.source);
         this.zoneThresholds.invalidate(zoneId, profile.rules);
         this.rulesLoading.set(false);
+        this.ruleError.set('');
+        this.profileUnconfirmed.set(false);
         this.syncDefaultVariableType();
       },
-      error: (error: { message?: string }) => {
+        error: () => {
         this.rulesLoading.set(false);
-        this.rulesError.set(error.message ?? 'Zone monitoring profile could not be loaded.');
+          this.rulesError.set('Zone monitoring profile could not be loaded.');
       },
     });
   }
 
+  openNewRule(): void {
+    if (this.ruleBusy() || this.rulesLoading() || this.rulesError()) return;
+    this.ruleError.set('');
+    this.editingRuleId.set(null);
+    this.ruleRiskTypeChoice = '';
+    this.ruleRiskType = '';
+    this.ruleSeverity = 'Warning';
+    this.ruleVariableType = '';
+    this.ruleOperator = 'GREATER_THAN_OR_EQUAL';
+    this.ruleThreshold = null;
+    this.syncDefaultVariableType();
+    this.openRuleForm();
+  }
+
+  editRule(rule: DetectionRuleRecord): void {
+    if (this.ruleBusy() || this.rulesLoading() || this.rulesError()) return;
+    this.ruleError.set('');
+    this.editingRuleId.set(rule.ruleId);
+    this.ruleRiskTypeChoice = rule.riskTypeCode;
+    this.ruleRiskType = rule.riskTypeCode;
+    this.ruleSeverity = rule.severityCode;
+    this.ruleVariableType = rule.condition.variableType;
+    this.ruleOperator = rule.condition.operator;
+    this.ruleThreshold = rule.condition.threshold;
+    this.openRuleForm();
+  }
+
+  private openRuleForm(): void {
+    this.showRuleForm.set(true);
+    afterNextRender(() => this.ruleRiskSelect()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  closeRuleForm(): void {
+    if (this.ruleBusy()) return;
+    this.ruleError.set('');
+    this.editingRuleId.set(null);
+    this.showRuleForm.set(false);
+  }
+
   createRule(): void {
-    if (this.ruleBusy() || this.rulesLoading()) return;
+    if (this.ruleBusy() || this.rulesLoading() || this.rulesError() || this.profileUnconfirmed()) return;
+    this.ruleError.set('');
     const zoneId = this.space()?.id ?? this.route.snapshot.paramMap.get('spaceId') ?? '';
     const riskTypeCode = this.ruleRiskType.trim().toUpperCase();
-    const variableType = this.ruleVariableType.trim().toUpperCase();
-    if (
-      !zoneId ||
-      !CODE_PATTERN.test(riskTypeCode) ||
-      !CODE_PATTERN.test(variableType) ||
-      this.ruleThreshold === null ||
-      !Number.isFinite(this.ruleThreshold)
-    ) return;
-    const duplicateScope = this.rules().filter(
+    const variableType = this.ruleVariableType.trim().toUpperCase().replace(/[- ]/g, '_');
+    const editingRuleId = this.editingRuleId();
+    if (!zoneId) return;
+    if (editingRuleId && !this.editingRule()) {
+      this.ruleError.set('This rule has changed. Close the form and select the current rule.');
+      return;
+    }
+    if (!CODE_PATTERN.test(riskTypeCode) || !CODE_PATTERN.test(variableType)) {
+      this.ruleError.set('Use up to 50 letters, digits or underscores for each code, starting with a letter.');
+      return;
+    }
+    const available = this.availableVariableTypes();
+    if (available.length && !available.includes(variableType) &&
+      this.editingRule()?.condition.variableType !== variableType) {
+      this.ruleError.set('Choose a measurement variable available in this zone.');
+      return;
+    }
+    if (!['Info', 'Warning', 'Critical'].includes(this.ruleSeverity) || !this.operators.includes(this.ruleOperator)) {
+      this.ruleError.set('Choose a valid severity and comparison operator.');
+      return;
+    }
+    if (this.ruleThreshold === null || !Number.isFinite(this.ruleThreshold)) {
+      this.ruleError.set('Enter a finite number for the threshold.');
+      return;
+    }
+    const duplicateScope = this.rules().some(
       (rule) =>
+        rule.ruleId !== editingRuleId &&
         rule.status === 'ACTIVE' &&
         rule.riskTypeCode === riskTypeCode &&
         rule.severityCode.toUpperCase() === this.ruleSeverity.toUpperCase() &&
         rule.condition.variableType === variableType,
     );
     if (
-      duplicateScope.length &&
-      !window.confirm(this.duplicateRuleConfirm(duplicateScope.length))
+      duplicateScope &&
+      !window.confirm(this.language.translateText('An active rule already uses this risk, severity and variable. Save anyway?'))
     ) return;
-    this.ruleBusy.set(true);
-    const nextRules = [...this.rules().map((rule) => ({
+    const definition: ZoneMonitoringRuleInput = {
+      riskTypeCode,
+      severityCode: this.ruleSeverity,
+      variableType,
+      operator: this.ruleOperator,
+      threshold: this.ruleThreshold,
+    };
+    const nextRules = this.rules().map((rule) => rule.ruleId === editingRuleId ? definition : ({
       riskTypeCode: rule.riskTypeCode,
       severityCode: rule.severityCode,
-      variableType: rule.condition.variableType,
-      operator: rule.condition.operator,
-      threshold: rule.condition.threshold,
-    })), {
-        riskTypeCode,
-        severityCode: this.ruleSeverity,
-        variableType,
-        operator: this.ruleOperator,
-        threshold: this.ruleThreshold,
-      }];
-    this.monitoringGateway
-      .saveZoneProfile(zoneId, nextRules)
-      .subscribe({
-        next: (savedProfile) => {
-          this.rules.set(savedProfile.rules);
-          this.profileSource.set(savedProfile.source);
-          this.zoneThresholds.invalidate(zoneId, savedProfile.rules);
-          this.syncDefaultVariableType();
-          this.ruleThreshold = null;
-          this.ruleBusy.set(false);
-          this.showRuleForm.set(false);
-          this.snack.open('Zone monitoring profile saved.', 'Close', { duration: 3000 });
-        },
-        error: (error: { message?: string }) => {
-          this.ruleBusy.set(false);
-          this.snack.open(error.message ?? 'Rule could not be created.', 'Close', { duration: 3500 });
-        },
-      });
+      ...rule.condition,
+    }));
+    if (!editingRuleId) nextRules.push(definition);
+    this.saveRules(zoneId, nextRules);
   }
 
   toggleRule(rule: DetectionRuleRecord): void {
-    if (this.ruleBusy() || this.rulesLoading()) return;
+    if (this.ruleBusy() || this.rulesLoading() || this.rulesError() || this.profileUnconfirmed()) return;
+    this.ruleError.set('');
     const zoneId = this.space()?.id ?? this.route.snapshot.paramMap.get('spaceId') ?? '';
-    if (!zoneId || !window.confirm(this.removeRuleConfirm())) return;
-    const remaining = this.rules().filter((item) => item.ruleId !== rule.ruleId).map((item) => ({
-      riskTypeCode: item.riskTypeCode,
-      severityCode: item.severityCode,
-      variableType: item.condition.variableType,
-      operator: item.condition.operator,
-      threshold: item.condition.threshold,
-    }));
-    if (!remaining.length) {
-      this.snack.open('A zone profile must keep at least one rule.', 'Close', { duration: 3000 });
-      return;
-    }
+    const current = this.rules();
+    const remaining = current.filter((item) => item.ruleId !== rule.ruleId);
+    if (!zoneId || !remaining.length || remaining.length === current.length ||
+      !window.confirm(this.removeRuleConfirm())) return;
+    this.saveRules(zoneId, remaining.map((item) => ({
+      riskTypeCode: item.riskTypeCode, severityCode: item.severityCode, ...item.condition,
+    })));
+  }
+
+  private saveRules(zoneId: string, rules: ZoneMonitoringRuleInput[]): void {
     this.ruleBusy.set(true);
-    this.monitoringGateway.saveZoneProfile(zoneId, remaining).subscribe({
+    this.monitoringGateway.saveZoneProfile(zoneId, rules).subscribe({
       next: (savedProfile) => {
+        this.ruleBusy.set(false);
+        if (savedProfile.zoneId !== zoneId || savedProfile.source !== 'ZONE_OVERRIDE' ||
+          savedProfile.rules.length !== rules.length || savedProfile.rules.some((item) => item.status !== 'ACTIVE')) {
+          this.profileUnconfirmed.set(true);
+          return;
+        }
         this.rules.set(savedProfile.rules);
         this.profileSource.set(savedProfile.source);
         this.zoneThresholds.invalidate(zoneId, savedProfile.rules);
-        this.ruleBusy.set(false);
-        this.snack.open('Zone profile updated.', 'Close', { duration: 2500 });
+        this.closeRuleForm();
+        this.ruleThreshold = null;
+        this.snack.open(this.language.translateText('Zone monitoring profile saved.'),
+          this.language.translateText('Close'), { duration: 3000 });
       },
-      error: (error: { message?: string }) => {
+      error: (error: { status?: number }) => {
         this.ruleBusy.set(false);
-        this.snack.open(error.message ?? 'Rule status could not be changed.', 'Close', { duration: 3500 });
+        const status = error.status ?? 0;
+        if (status < 400 || status >= 500 || [409, 412].includes(status)) {
+          this.profileUnconfirmed.set(true);
+          return;
+        }
+        this.ruleError.set(({
+          400: 'The server rejected the rule. Check the codes, operator and threshold.',
+          401: 'Sign in again to update the zone profile.',
+          403: 'You do not have permission to update this zone profile.',
+          404: 'The zone profile is no longer available.',
+        } as Record<number, string>)[status] ?? 'Rule could not be saved.');
       },
     });
-  }
-
-  private duplicateRuleConfirm(count: number): string {
-    const isZone = this.profileSource() === 'ZONE_OVERRIDE';
-    if (this.language.language() === 'es') {
-      return isZone
-        ? `Ya existen ${count} regla(s) activa(s) en el perfil de esta zona para este riesgo, severidad y variable. ¿Deseas agregar otra regla activa?`
-        : `Ya existen ${count} regla(s) global(es) activa(s) para este riesgo, severidad y variable. ¿Deseas crear otra regla activa en el perfil de esta zona?`;
-    }
-    return isZone
-      ? `There are already ${count} active zone rule(s) for this risk, severity and variable. Add another active rule anyway?`
-      : `There are already ${count} active global rule(s) for this risk, severity and variable. Create another active rule anyway?`;
   }
 
   private removeRuleConfirm(): string {

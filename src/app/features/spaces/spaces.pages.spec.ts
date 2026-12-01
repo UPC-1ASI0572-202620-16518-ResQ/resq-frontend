@@ -13,6 +13,8 @@ import { ZoneThresholdsService } from '../../shared/sensors/zone-thresholds.serv
 import { AlertWorkspaceFacade } from '../alerts/alert-workspace.facade';
 import { DEVICE_GATEWAY, DeviceCatalogRecord } from '../devices/data-access/device.gateway';
 import { MONITORING_GATEWAY, ZoneMonitoringProfile, ZoneMonitoringRuleInput } from '../monitoring/data-access/monitoring.gateway';
+import { mapZoneMonitoringProfileRequest } from '../monitoring/data-access/monitoring-profile.mapper';
+import { DetectionRuleRecord } from '../risk-detection/data-access/risk-detection.gateway';
 import { Building, Device } from '../../core/models/resq.models';
 
 @Component({
@@ -24,6 +26,13 @@ class TranslatedSpaceDetailHost {}
 
 describe('SpaceDetailPage monitoring configuration', () => {
   const zoneId = '7f05274d-fea1-4e04-b26b-ecfdb03bed4f';
+  const temperatureRule: DetectionRuleRecord = {
+    ruleId: 'original-temperature-rule',
+    riskTypeCode: 'FIRE',
+    severityCode: 'Critical',
+    condition: { variableType: 'TEMPERATURE_C', operator: 'GREATER_THAN', threshold: 12 },
+    status: 'ACTIVE',
+  };
 
   afterEach(() => {
     localStorage.removeItem('resq-language');
@@ -271,6 +280,71 @@ describe('SpaceDetailPage monitoring configuration', () => {
     ]);
   });
 
+  it('prefills all fields and cancels without saving', async () => {
+    const { fixture, page, savedCalls } = setup({
+      profile: { zoneId, source: 'ZONE_OVERRIDE', rules: [temperatureRule] },
+    });
+    page.closeRuleForm();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const edit = root.querySelector<HTMLButtonElement>('.rule-list button.rule-secondary')!;
+    edit.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const form = root.querySelector<HTMLFormElement>('.rule-form')!;
+    const value = (name: string) => form.querySelector<HTMLInputElement>(`[name="${name}"]`)?.value;
+    expect(value('riskTypePreset')).toBe('FIRE');
+    expect(value('severityCode')).toBe('Critical');
+    expect(value('variableType')).toBe('TEMPERATURE_C');
+    expect(value('operator')).toBe('GREATER_THAN');
+    expect(value('threshold')).toBe('12');
+    expect(form.querySelector('[type="submit"]')?.textContent).toContain('Save changes');
+    expect(form.getAttribute('aria-describedby')).toBe('zone-rule-history-note');
+    expect(root.querySelector('#zone-rule-history-note')?.textContent).toContain('Earlier incidents retain the rule and evidence');
+
+    form.querySelector<HTMLButtonElement>('[type="button"]')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.rule-form')).toBeNull();
+    expect(root.querySelector('#zone-rule-history-note')).toBeNull();
+    expect(page.rules()).toEqual([temperatureRule]);
+    expect(savedCalls).toEqual([]);
+  });
+
+  it.each([false, true])('replaces the selected rule and preserves other definitions (multiple rules: %s)', (multiple) => {
+    const other: DetectionRuleRecord = {
+      ruleId: 'humidity-rule',
+      riskTypeCode: 'CUSTOM_HUMIDITY_RISK',
+      severityCode: 'Warning',
+      condition: { variableType: 'HUMIDITY', operator: 'GREATER_THAN_OR_EQUAL', threshold: 90 },
+      status: 'ACTIVE',
+    };
+    const { page, savedCalls, zoneThresholds } = setup({
+      profile: { zoneId, source: 'ZONE_OVERRIDE', rules: multiple ? [other, temperatureRule] : [temperatureRule] },
+    });
+    page.editRule(temperatureRule);
+    page.ruleSeverity = 'Warning';
+    page.ruleOperator = 'GREATER_THAN_OR_EQUAL';
+    page.ruleThreshold = 40.25;
+    page.createRule();
+
+    expect(savedCalls).toEqual([{
+      zoneId,
+      rules: [
+        ...(multiple ? [{ riskTypeCode: other.riskTypeCode, severityCode: other.severityCode, ...other.condition }] : []),
+        {
+          riskTypeCode: 'FIRE', severityCode: 'Warning', variableType: 'TEMPERATURE_C',
+          operator: 'GREATER_THAN_OR_EQUAL', threshold: 40.25,
+        },
+      ],
+    }]);
+    expect(page.rules().at(-1)?.ruleId).not.toBe(temperatureRule.ruleId);
+    expect(zoneThresholds.rulesFor(zoneId)).toEqual(page.rules());
+    expect(page.showRuleForm()).toBe(false);
+  });
+
   it('blocks concurrent saves until PUT confirms, preserves two rules for TEMPERATURE_C, and updates ZoneThresholdsService cache', () => {
     const firstPut$ = new Subject<ZoneMonitoringProfile>();
     const secondPut$ = new Subject<ZoneMonitoringProfile>();
@@ -375,7 +449,7 @@ describe('SpaceDetailPage monitoring configuration', () => {
       throwError(() => ({ status: 400, message: 'Invalid threshold rule.' })),
     );
 
-    page.ruleRiskType = 'FIRE';
+    page.editRule(existingRule);
     page.ruleSeverity = 'Critical';
     page.ruleVariableType = 'TEMPERATURE_C';
     page.ruleThreshold = 23;
@@ -383,7 +457,97 @@ describe('SpaceDetailPage monitoring configuration', () => {
 
     expect(page.ruleBusy()).toBe(false);
     expect(page.rules()).toEqual([existingRule]);
-    expect(snackBar.open).toHaveBeenCalledWith('Invalid threshold rule.', 'Close', { duration: 3500 });
+    expect(page.ruleError()).toBe('The server rejected the rule. Check the codes, operator and threshold.');
+    expect(page.showRuleForm()).toBe(true);
+    expect(page.editingRuleId()).toBe(existingRule.ruleId);
+    expect(page.ruleThreshold).toBe(23);
+    expect(snackBar.open).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { ruleThreshold: Infinity },
+    { ruleRiskType: 'INVALID-CODE' },
+    { ruleVariableType: 'ALARM_BUZZER' },
+    { ruleOperator: 'UNKNOWN' },
+    { ruleSeverity: 'Severe' },
+  ])('keeps invalid edits in the form without saving (%j)', (change) => {
+    const { page, savedCalls } = setup({
+      profile: { zoneId, source: 'ZONE_OVERRIDE', rules: [temperatureRule] },
+    });
+    page.editRule(temperatureRule);
+    Object.assign(page, change);
+    page.createRule();
+    expect(savedCalls).toEqual([]);
+    expect(page.showRuleForm()).toBe(true);
+    expect(page.ruleError()).toBeTruthy();
+  });
+
+  it('prevents removal of the last rule and keeps editing available', () => {
+    const { fixture, page, savedCalls } = setup({
+      profile: { zoneId, source: 'ZONE_OVERRIDE', rules: [temperatureRule] },
+    });
+    page.closeRuleForm();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector<HTMLButtonElement>('.rule-list button.rule-danger')?.disabled).toBe(true);
+    expect(root.querySelector<HTMLButtonElement>('.rule-list button.rule-secondary')?.disabled).toBe(false);
+    expect(fixture.nativeElement.textContent).toContain('A zone profile must keep at least one rule.');
+    page.toggleRule(temperatureRule);
+    expect(savedCalls).toEqual([]);
+  });
+
+  it('shows an actual unit and leaves an unknown measurement without a unit', () => {
+    const unknownRule: DetectionRuleRecord = {
+      ...temperatureRule,
+      ruleId: 'unknown-variable-rule',
+      condition: { variableType: 'CUSTOM_LEVEL', operator: 'LESS_THAN_OR_EQUAL', threshold: -3.5 },
+    };
+    const { fixture } = setup({
+      profile: { zoneId, source: 'ZONE_OVERRIDE', rules: [temperatureRule, unknownRule] },
+    });
+    const cards = fixture.nativeElement.querySelectorAll('.rule-list article') as NodeListOf<HTMLElement>;
+    expect(cards[0].querySelector('.rule-measurement b span')?.textContent?.trim()).toBe('> 12 °C');
+    expect(cards[0].querySelector('.rule-trace code')?.textContent).toBe(temperatureRule.ruleId);
+    expect(cards[1].querySelector('.rule-measurement b span')?.textContent?.trim()).toBe('≤ -3.5');
+    expect(cards[1].querySelector('.rule-measurement code')?.textContent).toBe('CUSTOM_LEVEL');
+  });
+
+  it('requires a profile reload after an unconfirmed replacement and preserves the edit', () => {
+    const { page, monitoringGateway, snackBar } = setup({
+      profile: { zoneId, source: 'ZONE_OVERRIDE', rules: [temperatureRule] },
+    });
+    monitoringGateway.saveZoneProfile.mockReturnValueOnce(of({ zoneId, source: 'ZONE_OVERRIDE', rules: [] }));
+    page.editRule(temperatureRule);
+    page.ruleThreshold = 40;
+    page.createRule();
+    expect(page.profileUnconfirmed()).toBe(true);
+    expect(page.rules()).toEqual([temperatureRule]);
+    expect(page.ruleThreshold).toBe(40);
+    expect(snackBar.open).not.toHaveBeenCalled();
+    page.createRule();
+    expect(monitoringGateway.saveZoneProfile).toHaveBeenCalledTimes(1);
+    page.loadRules();
+    expect(page.profileUnconfirmed()).toBe(false);
+    expect(page.ruleThreshold).toBe(40);
+  });
+
+  it('keeps the confirmed edit when an older cache request responds afterward', async () => {
+    const { page, monitoringGateway, zoneThresholds } = setup({
+      profile: { zoneId, source: 'ZONE_OVERRIDE', rules: [temperatureRule] },
+    });
+    const stale$ = new Subject<ZoneMonitoringProfile>();
+    monitoringGateway.getZoneProfile.mockReturnValueOnce(stale$);
+    zoneThresholds.invalidate(zoneId);
+    zoneThresholds.rulesFor(zoneId);
+    await Promise.resolve();
+    expect(monitoringGateway.getZoneProfile).toHaveBeenCalledTimes(2);
+
+    page.editRule(temperatureRule);
+    page.ruleThreshold = 40;
+    page.createRule();
+    stale$.next({ zoneId, source: 'ZONE_OVERRIDE', rules: [temperatureRule] });
+    stale$.complete();
+    expect(zoneThresholds.rulesFor(zoneId)[0].condition.threshold).toBe(40);
   });
 
   it('renders complete professional Spanish terminology and distinguishes ZONE_OVERRIDE from GLOBAL_FALLBACK', async () => {
@@ -421,6 +585,40 @@ describe('SpaceDetailPage monitoring configuration', () => {
     expect(text).toContain('Operador');
     expect(text).toContain('Umbral (°C)');
     expect(text).toContain('Guardar perfil de monitoreo');
+  });
+
+  it.each([
+    ['en', 'Edit rule', 'Save changes', 'Operator'],
+    ['es', 'Editar regla', 'Guardar cambios', 'Operador'],
+  ] as const)('renders rule editing in %s and sends canonical wire values', async (language, edit, save, operator) => {
+    const { fixture, page, savedCalls } = setup({
+      language, profile: { zoneId, source: 'ZONE_OVERRIDE', rules: [temperatureRule] },
+    });
+    page.editRule(temperatureRule);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('.rule-form') as HTMLFormElement;
+    expect(fixture.nativeElement.querySelector('#zone-rule-form-title').textContent).toBe(edit);
+    expect(form.querySelector('[type="submit"]')?.textContent).toBe(save);
+    expect(form.querySelector('select[name="operator"]')?.parentElement?.textContent).toContain(operator);
+    if (language === 'es') {
+      expect(fixture.nativeElement.querySelector('#zone-rule-history-note').textContent).toBe(
+        'Los cambios se aplican al perfil vigente. Los incidentes anteriores conservan la regla y evidencia que originaron su detección.',
+      );
+    }
+
+    page.ruleSeverity = 'Warning';
+    page.ruleOperator = 'LESS_THAN_OR_EQUAL';
+    page.ruleThreshold = 23.75;
+    page.createRule();
+    expect(mapZoneMonitoringProfileRequest(savedCalls[0].rules)).toEqual({ rules: [{
+      riskTypeCode: 'FIRE',
+      severityCode: 'Warning',
+      variableType: 'TEMPERATURE_C',
+      operator: 'LessThanOrEqual',
+      threshold: 23.75,
+    }] });
   });
 });
 

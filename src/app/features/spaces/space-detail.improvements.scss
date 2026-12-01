@@ -186,10 +186,12 @@
 
 .rules-config {
   display: block;
+  container-type: inline-size;
 }
 
 .rules-config .config-intro {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 20px;
@@ -213,7 +215,7 @@
 
 .rule-form {
   display: grid;
-  grid-template-columns: repeat(5, minmax(130px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 246px), 1fr));
   align-items: end;
   gap: 12px;
   margin: 18px 0;
@@ -223,11 +225,62 @@
   background: var(--rq-surface-2);
 }
 
+@container (min-width: 770px) {
+  .rule-form {
+    grid-template-columns: minmax(155px, 1fr) minmax(110px, .75fr) minmax(262px, 1.7fr)
+      minmax(74px, .5fr) minmax(76px, .6fr);
+  }
+}
+
 .rule-form label {
   display: grid;
+  min-width: 0;
   gap: 6px;
   font-size: 12px;
   font-weight: 700;
+}
+
+.rule-form :is(select, input) {
+  width: 100%;
+  min-width: 0;
+}
+
+.rule-form .rule-actions {
+  grid-column: 1 / -1;
+}
+
+.rule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rule-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rule-actions mat-icon {
+  width: 18px;
+  height: 18px;
+  font-size: 18px;
+}
+
+.rules-config button.rule-secondary {
+  border: 1px solid var(--rq-border);
+  background: var(--rq-surface-2);
+  color: var(--rq-ink);
+}
+
+.rules-config button.rule-danger {
+  border: 1px solid var(--rq-border);
+  background: var(--rq-surface);
+  color: var(--rq-critical-strong);
+}
+
+.rules-config .rule-error {
+  color: var(--rq-critical-strong);
 }
 
 .rule-list {
@@ -238,7 +291,7 @@
 
 .rule-list article {
   display: grid;
-  grid-template-columns: minmax(160px, 1.2fr) 90px minmax(170px, 1fr) minmax(170px, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) auto;
   align-items: center;
   gap: 14px;
   padding: 13px 14px;
@@ -246,28 +299,35 @@
   border-radius: 10px;
 }
 
+.rule-list article.editing {
+  border-color: var(--rq-primary);
+}
+
 .rule-list article.inactive {
   opacity: .65;
   background: var(--rq-surface-2);
 }
 
-.rule-list div,
-.rule-list small {
-  display: block;
+.rule-risk,
+.rule-measurement {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
   min-width: 0;
 }
 
 .rule-list small {
-  overflow: hidden;
-  color: #66756b;
-  font-size: 11px;
-  text-overflow: ellipsis;
+  color: var(--rq-muted);
+  font-size: 12px;
 }
 
-.rule-list em {
-  color: #52645a;
-  font-size: 12px;
-  font-style: normal;
+.rule-list code,
+.rule-list b {
+  overflow-wrap: anywhere;
+}
+
+.rule-trace {
+  grid-column: 1 / -1;
 }
 
 .config-intro p,
@@ -354,9 +414,12 @@
     grid-template-columns: 1fr;
   }
 
-  .rule-form,
   .rule-list article {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .rule-list .rule-actions {
+    grid-column: 1 / -1;
   }
 }
 
@@ -367,6 +430,10 @@
 
   .tabs button {
     padding-inline: 11px;
+  }
+
+  .rule-list article {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .thresholds > div {
