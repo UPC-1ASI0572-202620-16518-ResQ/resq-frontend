@@ -43,12 +43,12 @@ export class BuildingStoreService {
     this.buildingsState.set(structuredClone(buildings));
   }
 
-  replaceDevices(devices: Device[]): void {
+  replaceDevices(devices: Device[], { preservePositions = true } = {}): void {
     const current = new Map(this.devicesState().map(device => [device.id, device]));
     this.devicesState.set(structuredClone(devices.map(device => {
       const prior = current.get(device.id);
       const sameAssignment = prior?.spaceId === device.spaceId;
-      return sameAssignment && prior?.floorPlanPosition && !device.floorPlanPosition
+      return preservePositions && sameAssignment && prior?.floorPlanPosition && !device.floorPlanPosition
         ? { ...device, floorPlanPosition: prior.floorPlanPosition }
         : device;
     })));

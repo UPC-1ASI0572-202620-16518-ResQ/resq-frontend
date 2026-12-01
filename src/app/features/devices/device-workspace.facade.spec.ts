@@ -2,7 +2,7 @@ import { Observable, firstValueFrom, of, throwError } from 'rxjs';
 import { ApiError } from '../../core/api/api-error';
 import { BuildingStoreService } from '../../core/services/building-store.service';
 import { DeviceMonitoringState, MonitoringMeasurement } from '../monitoring/data-access/monitoring.gateway';
-import { DeviceCatalogRecord } from './data-access/device.gateway';
+import { DeviceCatalogRecord, VersionedDeviceCatalogRecord } from './data-access/device.gateway';
 import { DeviceWorkspaceFacade } from './device-workspace.facade';
 
 describe('DeviceWorkspaceFacade resilient composition', () => {
@@ -36,23 +36,129 @@ describe('DeviceWorkspaceFacade resilient composition', () => {
   });
 });
 
+describe('DeviceWorkspaceFacade ESP32 onboarding', () => {
+  const resource = {
+    deviceCode: 'ESP32_TEST', name: 'ESP32 Test', specifications: {},
+    assignment: { buildingId: 'building-1', zoneId: 'zone-1' },
+    externalReference: { sourceSystem: 'thingspeak', externalDeviceId: '12345' },
+    capabilities: [],
+  };
+  const record: VersionedDeviceCatalogRecord = {
+    device: { ...catalogDevice(), administrativeStatus: 'INACTIVE' }, etag: '"1"',
+  };
+
+  it('does not register an existing external reference', async () => {
+    const registerDevice = vi.fn();
+    const loadByExternalReference = vi.fn(() => of(record));
+    const facade = createFacade({}, { loadByExternalReference, registerDevice });
+    await expect(firstValueFrom(facade.registerReferencedDevice(resource)))
+      .resolves.toEqual({ record, source: 'existing' });
+    expect(loadByExternalReference).toHaveBeenCalledWith(resource.externalReference);
+    expect(registerDevice).not.toHaveBeenCalled();
+  });
+
+  it('uses the identifier returned by the registration response', async () => {
+    const registerDevice = vi.fn(() => of(record));
+    const facade = createFacade({}, { loadByExternalReference: () => of(undefined), registerDevice });
+    await expect(firstValueFrom(facade.registerReferencedDevice(resource)))
+      .resolves.toEqual({ record, source: 'created' });
+    expect(registerDevice).toHaveBeenCalledExactlyOnceWith(resource);
+  });
+
+  it.each([0, 409, 500])('reconciles HTTP %s without repeating POST', async status => {
+    const loadByExternalReference = vi.fn()
+      .mockReturnValueOnce(of(undefined)).mockReturnValueOnce(of(record));
+    const registerDevice = vi.fn(() => throwError(() => apiError(status, 'Uncertain')));
+    const facade = createFacade({}, { loadByExternalReference, registerDevice });
+    await expect(firstValueFrom(facade.registerReferencedDevice(resource)))
+      .resolves.toEqual({ record, source: 'recovered' });
+    expect(loadByExternalReference).toHaveBeenCalledTimes(2);
+    expect(registerDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([400, 401, 403, 409, 500])('reports HTTP %s if no registration is found', async status => {
+    const loadByExternalReference = vi.fn(() => of(undefined));
+    const registerDevice = vi.fn(() => throwError(() => apiError(status, 'Registration failed')));
+    const facade = createFacade({}, { loadByExternalReference, registerDevice });
+    await expect(firstValueFrom(facade.registerReferencedDevice(resource))).rejects.toMatchObject({ status });
+    expect(registerDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it('never posts when the preliminary lookup fails', async () => {
+    const registerDevice = vi.fn();
+    const facade = createFacade({}, {
+      registerDevice,
+      loadByExternalReference: () => throwError(() => apiError(403, 'Forbidden')),
+    });
+    await expect(firstValueFrom(facade.registerReferencedDevice(resource))).rejects.toMatchObject({ status: 403 });
+    expect(registerDevice).not.toHaveBeenCalled();
+  });
+
+  it('reconciles activation against the same UUID without another write', async () => {
+    const active = { ...record, device: { ...record.device, administrativeStatus: 'ACTIVE' } };
+    const setAdministrativeStatus = vi.fn(() => throwError(() => apiError(500, 'Activation timeout')));
+    const loadDevice = vi.fn(() => of(active));
+    const facade = createFacade({}, { setAdministrativeStatus, loadDevice });
+    await expect(firstValueFrom(facade.activateRegisteredDevice(record))).resolves.toEqual(active);
+    expect(setAdministrativeStatus).toHaveBeenCalledExactlyOnceWith(record, { administrativeStatus: 'ACTIVE' });
+    expect(loadDevice).toHaveBeenCalledExactlyOnceWith(record.device.id);
+  });
+
+  it('loads all catalog pages for a building before restoring device positions', async () => {
+    const loadDevices = vi.fn().mockReturnValueOnce(of({ ...page([record.device]), totalPages: 2 }))
+      .mockReturnValueOnce(of({ ...page([{ ...record.device, id: 'page-two' }]), page: 1, totalPages: 2 }));
+    const projection = new BuildingStoreService();
+    const facade = createFacade({}, { loadDevices }, projection);
+    await firstValueFrom(facade.loadPlanDevices('building-1'));
+    expect(loadDevices).toHaveBeenNthCalledWith(2, { buildingId: 'building-1' }, { page: 1, size: 100 });
+    expect(projection.devices().map(device => device.id)).toEqual([record.device.id, 'page-two']);
+  });
+
+  it('reports no current readings separately from an unknown network connection', async () => {
+    const facade = createFacade({});
+    await expect(firstValueFrom(facade.getOnboardingTelemetry('device-1')))
+      .resolves.toEqual({ measurements: 'empty', connection: 'unknown' });
+  });
+
+  it('reports a telemetry query error without simulating connectivity', async () => {
+    const facade = createFacade({
+      current: throwError(() => apiError(500, 'Service unavailable')),
+      connection: of({ deviceId: 'device-1', status: 'ONLINE', lastHeartbeatAt: new Date() }),
+    });
+    await expect(firstValueFrom(facade.getOnboardingTelemetry('device-1')))
+      .resolves.toEqual({ measurements: 'error', connection: 'ONLINE' });
+  });
+
+  it('preserves available telemetry when the connectivity query fails', async () => {
+    const facade = createFacade({
+      current: of([measurement('one', '2026-11-12T10:00:00Z')]),
+      connection: throwError(() => apiError(503, 'Service unavailable')),
+    });
+    await expect(firstValueFrom(facade.getOnboardingTelemetry('device-1')))
+      .resolves.toEqual({ measurements: 'available', connection: 'error' });
+  });
+});
+
 function createFacade(options: {
   getDeviceStatus?: () => Observable<DeviceMonitoringState | undefined>;
   history?: MonitoringMeasurement[];
   alertsFail?: boolean;
-}): DeviceWorkspaceFacade {
+  current?: Observable<MonitoringMeasurement[]>;
+  connection?: Observable<import('../connectivity/data-access/connectivity.gateway').DeviceConnectionState | undefined>;
+}, overrides: Record<string, unknown> = {}, projection = new BuildingStoreService()): DeviceWorkspaceFacade {
   const device = catalogDevice();
   const devices = {
     loadDevices: vi.fn(() => of(page([device]))),
     loadDevice: vi.fn(() => of({ device })),
+    ...overrides,
   };
   const buildings = { getBuildings: vi.fn(() => of(page([]))) };
   const monitoring = {
     getDeviceStatus: vi.fn(() => options.getDeviceStatus?.() ?? of(undefined)),
-    getCurrentMeasurements: vi.fn(() => of([])),
+    getCurrentMeasurements: vi.fn(() => options.current ?? of([])),
     getDeviceMeasurements: vi.fn(() => of(options.history ?? [])),
   };
-  const connectivity = { getDeviceConnectionStatus: vi.fn(() => of(undefined)) };
+  const connectivity = { getDeviceConnectionStatus: vi.fn(() => options.connection ?? of(undefined)) };
   const alerts = {
     getAlerts: vi.fn(() => options.alertsFail
       ? throwError(() => apiError(503, 'Alerts unavailable'))
@@ -66,7 +172,7 @@ function createFacade(options: {
     connectivity as never,
     alerts as never,
     risk as never,
-    new BuildingStoreService(),
+    projection,
   );
 }
 

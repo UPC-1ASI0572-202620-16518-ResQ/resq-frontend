@@ -329,22 +329,14 @@ export class HttpDeviceGateway
       )
       .pipe(
 
-        map(
-          response =>
-            this.mapVersionedResponse(
-              response,
-            ),
-        ),
+        map(response => {
+          if (response.status !== 201 || !response.body?.id) {
+            throw new Error('The Device API did not confirm creation with a device ID.');
+          }
+          return this.mapVersionedResponse(response);
+        }),
 
-        catchError(
-          error =>
-            throwError(
-              () =>
-                mapHttpError(
-                  error,
-                ),
-            ),
-        ),
+        catchError(error => throwError(() => mapHttpError(error))),
       );
   }
 

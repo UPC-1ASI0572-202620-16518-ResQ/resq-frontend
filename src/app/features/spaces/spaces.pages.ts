@@ -26,7 +26,6 @@ import {
 } from '../../core/models/resq.models';
 import { SpaceService } from '../../core/services/data.services';
 import { BuildingStoreService } from '../../core/services/building-store.service';
-import { SensorResponseService } from '../../core/services/sensor-response.service';
 import { SensorHistoryComponent } from '../../shared/ui/sensor-history.component';
 import { ResponseActivityComponent } from '../../shared/ui/response-activity.component';
 import {
@@ -44,6 +43,14 @@ import {
   MONITORING_GATEWAY,
   MonitoringGateway,
 } from '../monitoring/data-access/monitoring.gateway';
+import {
+  DEVICE_GATEWAY,
+  DeviceCatalogRecord,
+  DeviceGateway,
+} from '../devices/data-access/device.gateway';
+import { LanguageService } from '../../core/services/language.service';
+import { capabilityLabel } from '../../shared/presentation/domain-labels';
+import { ZoneThresholdsService } from '../../shared/sensors/zone-thresholds.service';
 
 @Component({
   selector: 'resq-spaces-page',
@@ -356,10 +363,6 @@ export class SpacesPage {
             </div>
           </section>
         </div>
-        <section class="response-simulator">
-          <h3>Sensor configuration</h3>
-          <p>Telemetry simulation is unavailable while connected to the real backend.</p>
-        </section>
         <resq-response-activity [spaceId]="space()!.id" />
       }
       @if (tab() === 'Alerts') {
@@ -381,21 +384,48 @@ export class SpacesPage {
           <div class="config-intro">
             <div>
               <h3>Zone Monitoring Profile</h3>
-              <p>Effective server rules for {{ space()!.name }}. Source: {{ profileSource() }}.</p>
+              <p>{{ profileSource() === 'ZONE_OVERRIDE'
+                ? 'Zone-specific rules active for ' + space()!.name + ' (ZONE_OVERRIDE).'
+                : 'Global fallback rules active for ' + space()!.name + ' (GLOBAL_FALLBACK).' }}</p>
             </div>
-            <button type="button" (click)="showRuleForm.set(!showRuleForm())">{{ showRuleForm() ? 'Cancel' : 'Add zone rule' }}</button>
+            <button type="button" [disabled]="ruleBusy() || rulesLoading()" (click)="showRuleForm.set(!showRuleForm())">{{ showRuleForm() ? 'Cancel' : 'Add rule' }}</button>
           </div>
-          <p class="contract-note">A zone override replaces the global fallback during server-side measurement evaluation.</p>
+          <p class="contract-note">{{ profileSource() === 'ZONE_OVERRIDE'
+            ? 'This zone uses its own monitoring profile and overrides global rules during server-side evaluation.'
+            : 'No zone-specific rules are saved yet. Adding a rule creates a zone profile that overrides the global fallback.' }}</p>
           @if (showRuleForm()) {
             <form class="rule-form" (ngSubmit)="createRule()">
-              <label>Risk type code<input name="riskTypeCode" [(ngModel)]="ruleRiskType" required pattern="[A-Za-z][A-Za-z0-9_]*" placeholder="GAS_LEAK" /></label>
-              <label>Severity<select name="severityCode" [(ngModel)]="ruleSeverity"><option>Info</option><option>Warning</option><option>Critical</option></select></label>
-              <label>Variable type<input name="variableType" [(ngModel)]="ruleVariableType" required pattern="[A-Za-z][A-Za-z0-9_]*" placeholder="GAS_PPM" list="zone-variable-types" /></label>
-              <datalist id="zone-variable-types">@for (code of availableVariableTypes(); track code) {<option [value]="code"></option>}</datalist>
+              <label>Risk type
+                <select name="riskTypePreset" [(ngModel)]="ruleRiskTypeChoice" (ngModelChange)="onRiskTypeChoiceChange($event)" required>
+                  <option value="" disabled>{{ selectRiskTypePlaceholder() }}</option>
+                  @for (code of availableRiskTypes(); track code) {
+                    <option [value]="code">{{ riskTypeOptionLabel(code) }}</option>
+                  }
+                  <option value="__CUSTOM__">{{ customRiskTypeLabel() }}</option>
+                </select>
+                @if (ruleRiskTypeChoice === '__CUSTOM__') {
+                  <input name="riskTypeCode" [(ngModel)]="ruleRiskType" required pattern="[A-Za-z][A-Za-z0-9_]*" maxlength="50" placeholder="HIGH_TEMPERATURE" />
+                }
+              </label>
+              <label>Severity<select name="severityCode" [(ngModel)]="ruleSeverity"><option value="Info">Info</option><option value="Warning">Warning</option><option value="Critical">Critical</option></select></label>
+              <label>Measurement variable
+                @if (measurableCapabilities().length) {
+                  <select name="variableType" [(ngModel)]="ruleVariableType" required>
+                    @for (capability of measurableCapabilities(); track capability.code) {
+                      <option [value]="capability.code">{{ capabilityOptionLabel(capability) }}</option>
+                    }
+                  </select>
+                } @else {
+                  <input name="variableType" [(ngModel)]="ruleVariableType" required pattern="[A-Za-z][A-Za-z0-9_]*" maxlength="50" placeholder="TEMPERATURE_C" />
+                }
+              </label>
               <label>Operator<select name="operator" [(ngModel)]="ruleOperator">@for (operator of operators; track operator) {<option [value]="operator">{{ operatorLabel(operator) }}</option>}</select></label>
-              <label>Threshold<input name="threshold" type="number" step="any" [(ngModel)]="ruleThreshold" required /></label>
-              <button type="submit" [disabled]="ruleBusy() || !ruleRiskType.trim() || !ruleVariableType.trim() || ruleThreshold === null">Save zone profile</button>
+              <label>{{ selectedVariableUnit() ? 'Threshold (' + selectedVariableUnit() + ')' : 'Threshold' }}<input name="threshold" type="number" step="any" [(ngModel)]="ruleThreshold" required /></label>
+              <button type="submit" [disabled]="ruleBusy() || rulesLoading() || !ruleRiskType.trim() || !ruleVariableType.trim() || ruleThreshold === null">Save monitoring profile</button>
             </form>
+            @if (isAlertFlagSelected()) {
+              <p class="contract-note">{{ alertFlagNotice() }}</p>
+            }
           }
           @if (rulesLoading()) {<p class="contract-note">Loading effective zone rules…</p>}
           @if (rulesError()) {<p class="contract-note">{{ rulesError() }} <button type="button" (click)="loadRules()">Retry</button></p>}
@@ -406,10 +436,12 @@ export class SpacesPage {
                 <span>{{ rule.severityCode }}</span>
                 <div><b>{{ rule.condition.variableType }}</b><small>{{ operatorLabel(rule.condition.operator) }} {{ rule.condition.threshold }}</small></div>
                 <em>{{ appliesToZone(rule) ? 'Variable present in this zone' : 'Variable not present here' }}</em>
-                <button type="button" [disabled]="ruleBusy()" (click)="toggleRule(rule)">Remove from override</button>
+                <button type="button" [disabled]="ruleBusy() || rulesLoading()" (click)="toggleRule(rule)">{{ profileSource() === 'ZONE_OVERRIDE' ? 'Remove rule' : 'Exclude from zone profile' }}</button>
               </article>
             } @empty {
-              @if (!rulesLoading() && !rulesError()) {<p class="contract-note">No global detection rules are configured.</p>}
+              @if (!rulesLoading() && !rulesError()) {
+                <p class="contract-note">{{ profileSource() === 'ZONE_OVERRIDE' ? 'No rules are active in this zone profile.' : 'No global or zone detection rules are configured yet.' }}</p>
+              }
             }
           </div>
         </section>
@@ -432,9 +464,12 @@ export class SpaceDetailPage implements OnInit {
   private readonly service = inject(SpaceService);
   private readonly alertWorkspace = inject(AlertWorkspaceFacade);
   private readonly monitoringGateway = inject<MonitoringGateway>(MONITORING_GATEWAY);
+  private readonly deviceGateway = inject<DeviceGateway>(DEVICE_GATEWAY);
+  private readonly zoneThresholds = inject(ZoneThresholdsService);
+  private readonly language = inject(LanguageService);
   readonly store = inject(BuildingStoreService);
   private readonly snack = inject(MatSnackBar);
-  readonly response = inject(SensorResponseService);
+  private readonly zoneDevices = signal<DeviceCatalogRecord[]>([]);
   readonly alertItems = this.alertWorkspace.rows;
   readonly space = computed(() =>
     this.store.spaces().find((space) => space.id === this.route.snapshot.paramMap.get('spaceId')),
@@ -443,7 +478,6 @@ export class SpaceDetailPage implements OnInit {
   readonly activeSensitivity = signal<SensitivityLevel>('Normal');
   readonly thresholdProfiles = signal<Partial<Record<SensitivityLevel, SpaceThresholds>>>({});
   readonly metrics = ['Temperature', 'Smoke', 'Gas', 'Humidity', 'Motion'] as const;
-  readonly simulationDeviceId = signal('');
   readonly rules = signal<DetectionRuleRecord[]>([]);
   readonly rulesLoading = signal(false);
   readonly rulesError = signal('');
@@ -457,20 +491,75 @@ export class SpaceDetailPage implements OnInit {
     'LESS_THAN_OR_EQUAL',
     'EQUAL',
   ];
-  ruleRiskType = 'GAS_LEAK';
+  ruleRiskTypeChoice = '';
+  ruleRiskType = '';
   ruleSeverity = 'Warning';
   ruleVariableType = '';
   ruleOperator: ComparisonOperator = 'GREATER_THAN_OR_EQUAL';
   ruleThreshold: number | null = null;
+  readonly availableRiskTypes = computed(() => [
+    ...KNOWN_RISK_TYPES,
+    ...new Set(
+      this.rules()
+        .map((rule) => rule.riskTypeCode.trim().toUpperCase())
+        .filter((code) => code && !KNOWN_RISK_TYPES.includes(code as (typeof KNOWN_RISK_TYPES)[number])),
+    ),
+  ]);
+  onRiskTypeChoiceChange(choice: string): void {
+    this.ruleRiskTypeChoice = choice;
+    this.ruleRiskType = choice === '__CUSTOM__' ? '' : choice;
+  }
+  riskTypeOptionLabel(code: string): string {
+    const lang = this.language.language();
+    const label = RISK_TYPE_LABELS[code]?.[lang];
+    return label ? `${label} — ${code}` : code;
+  }
+  selectRiskTypePlaceholder(): string {
+    return this.language.language() === 'es' ? 'Selecciona un tipo de riesgo' : 'Select risk type';
+  }
+  customRiskTypeLabel(): string {
+    return this.language.language() === 'es' ? 'Código personalizado…' : 'Custom code…';
+  }
+  isAlertFlagSelected(): boolean {
+    return this.ruleVariableType.trim().toUpperCase() === 'ALERT_FLAG';
+  }
+  alertFlagNotice(): string {
+    return this.language.language() === 'es'
+      ? 'ALERT_FLAG es una bandera agregada del firmware (gas, temperatura, humedad o movimiento) y no identifica por sí misma el tipo de riesgo.'
+      : 'ALERT_FLAG is an aggregated firmware flag (gas, temperature, humidity, or motion) and does not identify a specific risk type on its own.';
+  }
+  readonly measurableCapabilities = computed(() => {
+    const sourceDevices = this.zoneDevices().length
+      ? this.zoneDevices()
+      : (this.space()?.devices ?? []);
+    const byCode = new Map<string, { code: string; unit?: string }>();
+    for (const device of sourceDevices) {
+      for (const capability of device.capabilities) {
+        if (capability.kind !== 'MEASUREMENT') continue;
+        const code = capability.code.trim().toUpperCase();
+        if (!code) continue;
+        const existing = byCode.get(code);
+        if (!existing || (!existing.unit && capability.unit)) {
+          byCode.set(code, { code, unit: capability.unit });
+        }
+      }
+    }
+    return [...byCode.values()].sort(compareMeasurementCapabilities);
+  });
   readonly availableVariableTypes = computed(() =>
-    [
-      ...new Set(
-        (this.space()?.devices ?? []).flatMap((device) =>
-          device.capabilities.map((capability) => capability.code),
-        ),
-      ),
-    ].sort(),
+    this.measurableCapabilities().map((capability) => capability.code),
   );
+  selectedVariableUnit(): string {
+    const selected = this.ruleVariableType.trim().toUpperCase();
+    const match = this.measurableCapabilities().find((item) => item.code === selected);
+    return formatMeasurementUnit(match?.unit);
+  }
+  capabilityOptionLabel(capability: { code: string; unit?: string }): string {
+    const lang = this.language.language();
+    const label = MEASUREMENT_LABELS[capability.code]?.[lang] ?? capabilityLabel(capability.code);
+    const unit = formatMeasurementUnit(capability.unit);
+    return unit ? `${label} — ${capability.code} — ${unit}` : `${label} — ${capability.code}`;
+  }
   sensors() {
     return (
       this.space()?.devices.filter((device) =>
@@ -499,13 +588,6 @@ export class SpaceDetailPage implements OnInit {
   displays() {
     return this.capabilityItems('DISPLAY');
   }
-  simulationDevices() {
-    return (
-      this.space()?.devices.filter((device) =>
-        device.capabilities.some((capability) => capabilityCategory(capability) === 'SENSOR'),
-      ) ?? []
-    );
-  }
   readonly sensitivityLevels: SensitivityLevel[] = ['Low', 'Normal', 'High', 'Custom'];
   readonly form = this.fb.nonNullable.group(
     {
@@ -532,6 +614,7 @@ export class SpaceDetailPage implements OnInit {
       .spaces()
       .find((space) => space.id === this.route.snapshot.paramMap.get('spaceId'));
     this.alertWorkspace.loadAlerts().subscribe();
+    this.loadZoneCapabilities();
     this.loadRules();
     if (!found) return;
 
@@ -544,6 +627,26 @@ export class SpaceDetailPage implements OnInit {
     this.patchConfiguration(found.sensitivity, profiles[found.sensitivity]!);
   }
 
+  private loadZoneCapabilities(): void {
+    const zoneId = this.route.snapshot.paramMap.get('spaceId') ?? '';
+    if (!zoneId) return;
+    this.deviceGateway.getDevices({ zoneId }, { page: 0, size: 100 }).subscribe({
+      next: (page) => {
+        this.zoneDevices.set(page.items);
+        this.syncDefaultVariableType();
+      },
+      error: () => undefined,
+    });
+  }
+
+  private syncDefaultVariableType(): void {
+    const available = this.availableVariableTypes();
+    if (!available.length) return;
+    if (!this.ruleVariableType || !available.includes(this.ruleVariableType.trim().toUpperCase())) {
+      this.ruleVariableType = available[0];
+    }
+  }
+
   loadRules(): void {
     this.rulesLoading.set(true);
     this.rulesError.set('');
@@ -552,8 +655,9 @@ export class SpaceDetailPage implements OnInit {
       next: (profile) => {
         this.rules.set(profile.rules);
         this.profileSource.set(profile.source);
+        this.zoneThresholds.invalidate(zoneId, profile.rules);
         this.rulesLoading.set(false);
-        if (!this.ruleVariableType) this.ruleVariableType = this.availableVariableTypes()[0] ?? '';
+        this.syncDefaultVariableType();
       },
       error: (error: { message?: string }) => {
         this.rulesLoading.set(false);
@@ -563,11 +667,14 @@ export class SpaceDetailPage implements OnInit {
   }
 
   createRule(): void {
+    if (this.ruleBusy() || this.rulesLoading()) return;
+    const zoneId = this.space()?.id ?? this.route.snapshot.paramMap.get('spaceId') ?? '';
     const riskTypeCode = this.ruleRiskType.trim().toUpperCase();
     const variableType = this.ruleVariableType.trim().toUpperCase();
     if (
-      !riskTypeCode ||
-      !variableType ||
+      !zoneId ||
+      !CODE_PATTERN.test(riskTypeCode) ||
+      !CODE_PATTERN.test(variableType) ||
       this.ruleThreshold === null ||
       !Number.isFinite(this.ruleThreshold)
     ) return;
@@ -580,9 +687,7 @@ export class SpaceDetailPage implements OnInit {
     );
     if (
       duplicateScope.length &&
-      !window.confirm(
-        `There are already ${duplicateScope.length} active global rule(s) for this risk, severity and variable. Create another active rule anyway?`,
-      )
+      !window.confirm(this.duplicateRuleConfirm(duplicateScope.length))
     ) return;
     this.ruleBusy.set(true);
     const nextRules = [...this.rules().map((rule) => ({
@@ -599,13 +704,17 @@ export class SpaceDetailPage implements OnInit {
         threshold: this.ruleThreshold,
       }];
     this.monitoringGateway
-      .saveZoneProfile(this.space()!.id, nextRules)
+      .saveZoneProfile(zoneId, nextRules)
       .subscribe({
-        next: () => {
+        next: (savedProfile) => {
+          this.rules.set(savedProfile.rules);
+          this.profileSource.set(savedProfile.source);
+          this.zoneThresholds.invalidate(zoneId, savedProfile.rules);
+          this.syncDefaultVariableType();
+          this.ruleThreshold = null;
           this.ruleBusy.set(false);
           this.showRuleForm.set(false);
           this.snack.open('Zone monitoring profile saved.', 'Close', { duration: 3000 });
-          this.loadRules();
         },
         error: (error: { message?: string }) => {
           this.ruleBusy.set(false);
@@ -615,7 +724,9 @@ export class SpaceDetailPage implements OnInit {
   }
 
   toggleRule(rule: DetectionRuleRecord): void {
-    if (!window.confirm('Remove this rule from the zone override?')) return;
+    if (this.ruleBusy() || this.rulesLoading()) return;
+    const zoneId = this.space()?.id ?? this.route.snapshot.paramMap.get('spaceId') ?? '';
+    if (!zoneId || !window.confirm(this.removeRuleConfirm())) return;
     const remaining = this.rules().filter((item) => item.ruleId !== rule.ruleId).map((item) => ({
       riskTypeCode: item.riskTypeCode,
       severityCode: item.severityCode,
@@ -628,11 +739,13 @@ export class SpaceDetailPage implements OnInit {
       return;
     }
     this.ruleBusy.set(true);
-    this.monitoringGateway.saveZoneProfile(this.space()!.id, remaining).subscribe({
-      next: () => {
+    this.monitoringGateway.saveZoneProfile(zoneId, remaining).subscribe({
+      next: (savedProfile) => {
+        this.rules.set(savedProfile.rules);
+        this.profileSource.set(savedProfile.source);
+        this.zoneThresholds.invalidate(zoneId, savedProfile.rules);
         this.ruleBusy.set(false);
         this.snack.open('Zone profile updated.', 'Close', { duration: 2500 });
-        this.loadRules();
       },
       error: (error: { message?: string }) => {
         this.ruleBusy.set(false);
@@ -641,8 +754,32 @@ export class SpaceDetailPage implements OnInit {
     });
   }
 
+  private duplicateRuleConfirm(count: number): string {
+    const isZone = this.profileSource() === 'ZONE_OVERRIDE';
+    if (this.language.language() === 'es') {
+      return isZone
+        ? `Ya existen ${count} regla(s) activa(s) en el perfil de esta zona para este riesgo, severidad y variable. ¿Deseas agregar otra regla activa?`
+        : `Ya existen ${count} regla(s) global(es) activa(s) para este riesgo, severidad y variable. ¿Deseas crear otra regla activa en el perfil de esta zona?`;
+    }
+    return isZone
+      ? `There are already ${count} active zone rule(s) for this risk, severity and variable. Add another active rule anyway?`
+      : `There are already ${count} active global rule(s) for this risk, severity and variable. Create another active rule anyway?`;
+  }
+
+  private removeRuleConfirm(): string {
+    const isZone = this.profileSource() === 'ZONE_OVERRIDE';
+    if (this.language.language() === 'es') {
+      return isZone
+        ? '¿Eliminar esta regla del perfil de la zona?'
+        : '¿Excluir esta regla global creando un perfil propio para la zona?';
+    }
+    return isZone
+      ? 'Remove this rule from the zone profile?'
+      : 'Exclude this global rule by saving a zone-specific profile?';
+  }
+
   appliesToZone(rule: DetectionRuleRecord): boolean {
-    return this.availableVariableTypes().includes(rule.condition.variableType);
+    return this.availableVariableTypes().includes(rule.condition.variableType.trim().toUpperCase());
   }
 
   operatorLabel(operator: ComparisonOperator): string {
@@ -713,7 +850,6 @@ export class SpaceDetailPage implements OnInit {
       );
       return;
     }
-    this.response.reconcile(space.id);
     this.snack.open(`${sensitivity} sensitivity configuration updated.`, 'Close', {
       duration: 2500,
     });
@@ -754,6 +890,58 @@ export class SpaceDetailPage implements OnInit {
       Object.entries(thresholds).map(([metric, value]) => [metric, value ? { ...value } : value]),
     ) as SpaceThresholds;
   }
+}
+
+const CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,49}$/;
+const KNOWN_RISK_TYPES = ['FIRE', 'GAS_LEAK', 'EARTHQUAKE'] as const;
+const RISK_TYPE_LABELS: Record<string, { en: string; es: string }> = {
+  FIRE: { en: 'Fire', es: 'Incendio' },
+  GAS_LEAK: { en: 'Gas leak', es: 'Fuga de gas' },
+  EARTHQUAKE: { en: 'Earthquake', es: 'Sismo' },
+};
+
+const PREFERRED_MEASUREMENT_ORDER = [
+  'TEMPERATURE_C',
+  'HUMIDITY',
+  'GAS_ADC',
+  'MOTION',
+  'WIFI_RSSI',
+];
+
+const MEASUREMENT_LABELS: Record<string, { en: string; es: string }> = {
+  TEMPERATURE_C: { en: 'Temperature', es: 'Temperatura' },
+  HUMIDITY: { en: 'Humidity', es: 'Humedad' },
+  GAS_ADC: { en: 'Gas level', es: 'Nivel de gas' },
+  MOTION: { en: 'Motion', es: 'Movimiento' },
+  WIFI_RSSI: { en: 'Wi-Fi signal', es: 'Señal Wi-Fi' },
+  ALERT_FLAG: { en: 'Alert flag', es: 'Bandera de alerta' },
+};
+
+function compareMeasurementCapabilities(
+  a: { code: string },
+  b: { code: string },
+): number {
+  if (a.code === 'ALERT_FLAG' && b.code !== 'ALERT_FLAG') return 1;
+  if (b.code === 'ALERT_FLAG' && a.code !== 'ALERT_FLAG') return -1;
+  const rankA = PREFERRED_MEASUREMENT_ORDER.indexOf(a.code);
+  const rankB = PREFERRED_MEASUREMENT_ORDER.indexOf(b.code);
+  if (rankA !== -1 && rankB !== -1) return rankA - rankB;
+  if (rankA !== -1) return -1;
+  if (rankB !== -1) return 1;
+  return a.code.localeCompare(b.code);
+}
+
+function formatMeasurementUnit(unit?: string): string {
+  if (!unit) return '';
+  const units: Record<string, string> = {
+    C: '°C',
+    CELSIUS: '°C',
+    PERCENT: '%',
+    ADC: 'ADC',
+    BOOLEAN: 'Boolean',
+    DBM: 'dBm',
+  };
+  return units[unit.trim().toUpperCase()] ?? unit.trim();
 }
 
 function thresholdOrderValidator(metrics: readonly string[]): ValidatorFn {

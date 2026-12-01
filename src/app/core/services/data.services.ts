@@ -58,7 +58,6 @@ export class FloorService {
 @Injectable({ providedIn: 'root' })
 export class SpaceService {
   private readonly store = inject(BuildingStoreService);
-  private readonly response = inject(SensorResponseService);
   getSpaces(): Observable<Space[]> {
     return of(this.store.spaces());
   }
@@ -88,7 +87,6 @@ export class SpaceService {
         thresholds,
         thresholdProfiles: thresholdProfiles ?? space.thresholdProfiles,
       });
-    if (space) this.response.reconcile(space.id);
   }
 }
 

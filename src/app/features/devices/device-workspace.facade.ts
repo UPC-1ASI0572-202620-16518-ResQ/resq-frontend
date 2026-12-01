@@ -1,5 +1,5 @@
 import { Inject, Injectable, computed, signal } from '@angular/core';
-import { Observable, catchError, finalize, forkJoin, map, of, switchMap, tap, throwError } from 'rxjs';
+import { Observable, catchError, expand, finalize, forkJoin, map, of, reduce, switchMap, tap, throwError, EMPTY } from 'rxjs';
 import { ApiError, isApiError } from '../../core/api/api-error';
 import { BuildingStoreService } from '../../core/services/building-store.service';
 import { mapWorkspaceDeviceToPresentation } from './device-legacy.mapper';
@@ -42,6 +42,7 @@ import { DeviceFacade } from './data-access/device.facade';
 import {
   DeviceCatalogCapability,
   DeviceCatalogRecord,
+  ExternalDeviceReferenceQuery,
   VersionedDeviceCatalogRecord,
 } from './data-access/device.gateway';
 
@@ -79,6 +80,16 @@ export interface DeviceWorkspaceRow {
 export interface DeviceWorkspaceDetail extends DeviceWorkspaceRow {
   measurements: MonitoringMeasurement[];
   alerts: DeviceAlertSummary[];
+}
+
+export interface DeviceRegistrationOutcome {
+  record: VersionedDeviceCatalogRecord;
+  source: 'created' | 'existing' | 'recovered';
+}
+
+export interface OnboardingTelemetry {
+  measurements: 'available' | 'empty' | 'error';
+  connection: DeviceConnectionState['status'] | 'unknown' | 'error';
 }
 
 export interface DeviceFleetSummary {
@@ -307,6 +318,101 @@ export class DeviceWorkspaceFacade {
     return this.devices.registerDevice(resource);
   }
 
+  loadPlanDevices(buildingId: string): Observable<void> {
+    const fetch = (page: number) => this.devices.loadDevices({ buildingId }, { page, size: 100 });
+    return fetch(0).pipe(
+      expand(result => result.page + 1 < result.totalPages ? fetch(result.page + 1) : EMPTY),
+      reduce((devices, result) => [...devices, ...result.items], [] as DeviceCatalogRecord[]),
+      map(devices => {
+        const prior = this.buildingProjection.devices();
+        const rows = new Map(this.rowsState().map(row => [row.catalog.id, row]));
+        this.buildingProjection.replaceDevices([
+          ...prior.filter(device => device.assignment.buildingId !== buildingId),
+          ...devices.map(device => this.planDevice(device, rows.get(device.id))),
+        ]);
+      }),
+    );
+  }
+
+  projectPlanDevice(record: VersionedDeviceCatalogRecord): void {
+    const prior = this.buildingProjection.devices();
+    const row = this.rowsState().find(item => item.catalog.id === record.device.id);
+    this.buildingProjection.replaceDevices([
+      ...prior.filter(device => device.id !== record.device.id),
+      this.planDevice(record.device, row),
+    ]);
+  }
+
+  private planDevice(device: DeviceCatalogRecord, prior?: DeviceWorkspaceRow) {
+    const sameAssignment = prior?.catalog.assignment.zoneId === device.assignment.zoneId &&
+      prior?.catalog.assignment.buildingId === device.assignment.buildingId;
+    return mapWorkspaceDeviceToPresentation(this.toRow(
+      device, this.buildingsState(),
+      sameAssignment ? prior?.monitoring : undefined,
+      sameAssignment ? prior?.connection : undefined,
+      sameAssignment ? prior?.latestMeasurement : undefined,
+    ));
+  }
+
+  findByExternalReference(reference: ExternalDeviceReferenceQuery) {
+    return this.devices.loadByExternalReference(reference);
+  }
+
+  getOnboardingTelemetry(deviceId: string): Observable<OnboardingTelemetry> {
+    return forkJoin({
+      measurements: this.monitoring.getCurrentMeasurements({ deviceId }).pipe(
+        map(items => items.length ? 'available' as const : 'empty' as const),
+        catchError(() => of('error' as const)),
+      ),
+      connection: this.connectivity.getDeviceConnectionStatus(deviceId).pipe(
+        map(state => state?.status ?? 'unknown' as const),
+        catchError(() => of('error' as const)),
+      ),
+    });
+  }
+
+  registerReferencedDevice(
+    resource: RegisterDeviceResourceDto & { externalReference: ExternalDeviceReferenceQuery },
+  ): Observable<DeviceRegistrationOutcome> {
+    const find = () => this.findByExternalReference(resource.externalReference);
+    return find().pipe(switchMap(record => {
+      if (record) return of<DeviceRegistrationOutcome>({ record, source: 'existing' });
+      return this.registerDevice(resource).pipe(
+        map(created => ({ record: created, source: 'created' }) as const),
+        catchError(error => {
+          if (!requiresReconciliation(error)) return throwError(() => error);
+          return find().pipe(
+            catchError(() => of(undefined)),
+            switchMap(recovered => recovered
+              ? of<DeviceRegistrationOutcome>({ record: recovered, source: 'recovered' })
+              : throwError(() => error)),
+          );
+        }),
+      );
+    }));
+  }
+
+  activateRegisteredDevice(target: VersionedDeviceCatalogRecord): Observable<VersionedDeviceCatalogRecord> {
+    const id = target.device.id;
+    return this.devices.setAdministrativeStatus(target, { administrativeStatus: 'ACTIVE' }).pipe(
+      map(result => {
+        if (result.device.id !== id || result.device.administrativeStatus !== 'ACTIVE') {
+          throw new Error('The Device API did not confirm activation for the selected device.');
+        }
+        return result;
+      }),
+      catchError(error => {
+        if (!requiresReconciliation(error)) return throwError(() => error);
+        return this.devices.loadDevice(id).pipe(
+          catchError(() => of(undefined)),
+          switchMap(record => record?.device.id === id && record.device.administrativeStatus === 'ACTIVE'
+            ? of(record)
+            : throwError(() => error)),
+        );
+      }),
+    );
+  }
+
   updateDetails(resource: UpdateDeviceDetailsResourceDto): Observable<unknown> {
     return this.devices.updateDeviceDetails(resource);
   }
@@ -403,6 +509,10 @@ export class DeviceWorkspaceFacade {
       floorId: building?.floors.find(floor => floor.label === zone?.floorLabel)?.id,
     };
   }
+}
+
+function requiresReconciliation(error: unknown): boolean {
+  return !isApiError(error) || error.status === 0 || error.status === 409 || error.status >= 500;
 }
 
 function isGuidRiskId(value: string): boolean {

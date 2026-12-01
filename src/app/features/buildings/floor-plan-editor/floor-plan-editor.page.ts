@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   OnInit,
   ViewChild,
@@ -12,6 +13,7 @@ import {
   signal,
 } from '@angular/core';
 import { A11yModule } from '@angular/cdk/a11y';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   capabilityCategory,
   capabilityDefinition,
@@ -38,15 +40,23 @@ import {
   ResponseRule,
 } from '../../../core/models/resq.models';
 import { BuildingStoreService } from '../../../core/services/building-store.service';
+import { LanguageService } from '../../../core/services/language.service';
+import { capabilityLabel } from '../../../shared/presentation/domain-labels';
+import { isApiError } from '../../../core/api/api-error';
 import { FloorPlanLocalStorageService } from '../../../core/services/floor-plan-local-storage.service';
 import { FloorPlanRemoteService } from '../../../core/services/floor-plan-remote.service';
 import { FloorPlanHydrationService } from '../../../core/services/floor-plan-hydration.service';
-import { SensorResponseService } from '../../../core/services/sensor-response.service';
 import { visualDevicePosition } from '../../../shared/utils/floor-plan-device.utils';
 import { visualPlacementForAssignedZone, isPointInsideVisualArea } from '../../../shared/utils/floor-plan-placement.utils';
-import { DeviceWorkspaceFacade } from '../../devices/device-workspace.facade';
+import { DeviceRegistrationOutcome, DeviceWorkspaceFacade, OnboardingTelemetry } from '../../devices/device-workspace.facade';
 import { BuildingFacade } from '../data-access/building.facade';
-import { switchMap } from 'rxjs';
+import { Observable, catchError, finalize, map, of, switchMap } from 'rxjs';
+import {
+  ESP32_CAPABILITIES, ESP32_SPECIFICATIONS, buildEsp32Registration, isCompatibleEsp32,
+  normalizeThingSpeakChannel, suggestEsp32Code,
+} from './esp32-registration';
+
+type RegistrationCategory = DeviceCapabilityCategory | 'ESP32';
 
 type EditorTool =
   'Select' | 'Area' | 'Hallway' | 'Wall' | 'Door' | 'Stairs' | 'Restroom' | 'Device' | 'Pan';
@@ -89,10 +99,17 @@ interface AssignmentConflict {
   ],
   templateUrl: './floor-plan-editor.page.html',
   styleUrls: ['./floor-plan-editor.page.scss', './floor-plan-editor.area.scss'],
+  host: { '(document:keydown.escape)': 'dismissDeviceDialogOnEscape($event)' },
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class FloorPlanEditorPage implements OnInit {
   @ViewChild('canvas') private canvas?: ElementRef<SVGSVGElement>;
+  @ViewChild('esp32ChannelInput') private esp32ChannelInput?: ElementRef<HTMLInputElement>;
+  private registrationResult?: HTMLElement;
+  @ViewChild('esp32Result') set esp32Result(result: ElementRef<HTMLElement> | undefined) {
+    this.registrationResult = result?.nativeElement;
+    if (result) queueMicrotask(() => result.nativeElement.focus());
+  }
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly store = inject(BuildingStoreService);
@@ -100,9 +117,10 @@ export class FloorPlanEditorPage implements OnInit {
   private readonly remotePlans = inject(FloorPlanRemoteService);
   private readonly planHydration = inject(FloorPlanHydrationService);
   private readonly snackBar = inject(MatSnackBar);
-  readonly response = inject(SensorResponseService);
   private readonly deviceWorkspace = inject(DeviceWorkspaceFacade);
   private readonly buildingWorkspace = inject(BuildingFacade);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly language = inject(LanguageService);
 
   readonly building = signal<Building | undefined>(undefined);
   readonly floor = signal<Floor | undefined>(undefined);
@@ -124,9 +142,15 @@ export class FloorPlanEditorPage implements OnInit {
   readonly assignmentConflict = signal<AssignmentConflict | undefined>(undefined);
   readonly deleteCandidate = signal<FloorPlanElement | undefined>(undefined);
   readonly hasUnsavedChanges = signal(false);
-  readonly planSyncStatus = signal<'LOADING' | 'SYNCING' | 'SYNCED' | 'LOCAL_ONLY' | 'EMPTY' | 'ERROR'>('LOADING');
+  readonly planSyncStatus = signal<'LOADING' | 'SYNCING' | 'SYNCED' | 'LOCAL_ONLY' | 'EMPTY' | 'ERROR' | 'CONFLICT'>('LOADING');
+  readonly canSaveFloorPlan = computed(() => {
+    const status = this.planSyncStatus();
+    return status !== 'LOADING' && status !== 'SYNCING' && status !== 'CONFLICT' &&
+      (this.hasUnsavedChanges() || status === 'LOCAL_ONLY');
+  });
   readonly planSyncMessage = computed(() => {
-    if (this.hasUnsavedChanges()) return 'Changes pending synchronization.';
+    if (this.planSyncStatus() === 'CONFLICT') return 'The server plan changed. Your local draft was kept.';
+    if (this.hasUnsavedChanges() && this.planSyncStatus() !== 'SYNCING') return 'Changes pending synchronization.';
     switch (this.planSyncStatus()) {
       case 'SYNCED': return 'Floor plan synchronized with the server.';
       case 'LOCAL_ONLY': return 'Floor plan available only in this browser; save again to synchronize it.';
@@ -139,30 +163,51 @@ export class FloorPlanEditorPage implements OnInit {
   readonly pendingFloorId = signal<string | undefined>(undefined);
   readonly leftPanel = signal<'areas' | 'devices'>('areas');
   readonly deviceCategory = signal<'SENSOR' | 'ACTUATOR' | 'DISPLAY'>('SENSOR');
+  readonly registrationCategory = signal<RegistrationCategory>('SENSOR');
   readonly propertiesOpen = signal(false);
   readonly creationSpaceId = signal('');
   readonly deviceDialogOpen = signal(false);
   readonly deviceDialogMode = signal<'existing' | 'new'>('existing');
   readonly deviceDialogBusy = signal(false);
   readonly deviceFormError = signal('');
+  readonly esp32Outcome = signal<DeviceRegistrationOutcome | undefined>(undefined);
+  readonly esp32ActivationError = signal('');
+  readonly esp32Telemetry = signal<OnboardingTelemetry | undefined>(undefined);
+  private readonly esp32TelemetryRefresh = signal(0);
+  readonly esp32Capabilities = ESP32_CAPABILITIES;
+  readonly esp32Specifications = ESP32_SPECIFICATIONS;
+  readonly capabilityLabel = capabilityLabel;
+  readonly esp32ChannelError = 'Enter a valid positive ThingSpeak Channel ID.';
+  readonly esp32CanPlace = computed(() => {
+    const device = this.esp32Outcome()?.record.device;
+    return !!device && isCompatibleEsp32(device) && device.administrativeStatus !== 'RETIRED' &&
+      device.assignment.buildingId === this.building()?.id &&
+      device.assignment.zoneId === this.creationSpaceId() &&
+      this.registrationZones().some(zone => zone.id === device.assignment.zoneId);
+  });
+  esp32Name = '';
+  esp32Code = '';
+  esp32Channel = '';
+  private esp32Suffix = '';
   /** Only persisted zones for the current floor; risk status is never an assignment filter. */
   readonly registrationZones = computed(() => this.spaces().filter(space =>
     space.buildingId === this.building()?.id &&
     space.floorId === this.floor()?.id &&
+    space.availableForAssignment !== false &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(space.id),
   ));
   readonly sensorVariables = [
-    { code: 'TEMPERATURE', label: 'Temperatura (°C)' },
+    { code: 'TEMPERATURE', label: 'Temperature (°C)' },
     { code: 'GAS_PPM', label: 'Gas (ppm)' },
-    { code: 'SMOKE_PPM', label: 'Humo (ppm)' },
-    { code: 'HUMIDITY', label: 'Humedad (%)' },
-    { code: 'MOTION', label: 'Movimiento (eventos)' },
+    { code: 'SMOKE_PPM', label: 'Smoke (ppm)' },
+    { code: 'HUMIDITY', label: 'Humidity (%)' },
+    { code: 'MOTION', label: 'Motion (events)' },
   ];
   readonly actuatorCapabilities = [
-    { code: 'AUDIBLE_ALARM', label: 'Alarma sonora' },
-    { code: 'VISUAL_STATUS_SIGNALING', label: 'Señalización visual / LED' },
-    { code: 'ENVIRONMENTAL_VENTILATION', label: 'Ventilación / HVAC' },
-    { code: 'MECHANICAL_SERVO', label: 'Servomotor' },
+    { code: 'AUDIBLE_ALARM', label: 'Audible alarm' },
+    { code: 'VISUAL_STATUS_SIGNALING', label: 'Visual signaling / LED' },
+    { code: 'ENVIRONMENTAL_VENTILATION', label: 'Ventilation / HVAC' },
+    { code: 'MECHANICAL_SERVO', label: 'Servo motor' },
   ];
   existingDeviceId = '';
   newDeviceName = '';
@@ -232,13 +277,12 @@ export class FloorPlanEditorPage implements OnInit {
       .flatMap((space) => this.devicesForSpace(space))
       .filter((device) => !seen.has(device.id) && !!seen.add(device.id));
   });
-  readonly categorizedDevices = computed(() =>
-    this.floorDevices().flatMap((device) =>
-      device.capabilities
-        .filter((capability) => capabilityCategory(capability) === this.deviceCategory())
-        .map((capability) => ({ device, capability })),
-    ),
-  );
+  readonly categorizedDevices = computed(() => {
+    const category = this.deviceCategory();
+    return this.floorDevices()
+      .map(device => ({ device, capabilities: device.capabilities.filter(cap => capabilityCategory(cap) === category) }))
+      .filter(item => item.capabilities.length > 0);
+  });
   readonly existingDeviceCandidates = computed(() => {
     const building = this.building();
     const floor = this.floor();
@@ -286,9 +330,20 @@ export class FloorPlanEditorPage implements OnInit {
   private redoStack: EditorSnapshot[] = [];
   private uniqueCounter = 0;
   private deviceTargetAreaId?: string;
-  private readonly restoredFloorKeys = new Set<string>();
+  private loadedFloorKey?: string;
 
   constructor() {
+    effect(onCleanup => {
+      this.esp32TelemetryRefresh();
+      const deviceId = this.deviceDialogOpen() ? this.esp32Outcome()?.record.device.id :
+        this.propertiesOpen() ? this.selectedEsp32()?.id : undefined;
+      this.esp32Telemetry.set(undefined);
+      if (!deviceId) return;
+      const request = this.deviceWorkspace.getOnboardingTelemetry(deviceId).subscribe(
+        result => this.esp32Telemetry.set(result),
+      );
+      onCleanup(() => request.unsubscribe());
+    });
     effect(() => {
       const buildingId = this.route.snapshot.paramMap.get('buildingId') ?? '';
       const floorId = this.route.snapshot.paramMap.get('floorId') ?? '';
@@ -314,10 +369,31 @@ export class FloorPlanEditorPage implements OnInit {
     });
   }
 
-  selectRegistrationCategory(category: DeviceCapabilityCategory): void {
-    this.deviceCategory.set(category);
+  readonly selectedEsp32 = computed(() => {
+    const device = this.selectedDevice();
+    return device && this.isEsp32(device) ? device : undefined;
+  });
+
+  isEsp32(device: Device): boolean {
+    return isCompatibleEsp32({ externalReference: device.externalReferenceDetails, capabilities: device.capabilities });
+  }
+
+  refreshEsp32Telemetry(): void {
+    this.esp32TelemetryRefresh.update(value => value + 1);
+  }
+
+  selectRegistrationCategory(category: RegistrationCategory): void {
+    this.registrationCategory.set(category);
     this.existingDeviceId = '';
     this.deviceFormError.set('');
+    if (category === 'ESP32') {
+      if (!this.esp32Suffix) {
+        this.esp32Suffix = crypto.getRandomValues(new Uint32Array(1))[0].toString(36).toUpperCase();
+        this.setEsp32Suggestions();
+      }
+      return;
+    }
+    this.deviceCategory.set(category);
     if (category === 'DISPLAY') {
       this.newDeviceVariable = 'LOCAL_STATUS_DISPLAY';
       this.newDeviceUnit = '';
@@ -340,17 +416,65 @@ export class FloorPlanEditorPage implements OnInit {
     this.deviceFormError.set('');
   }
 
-  openDeviceManager(): void {
+  openDeviceManager(category: RegistrationCategory = this.deviceCategory()): void {
     const zones = this.registrationZones();
     const selected = this.selectedArea()?.spaceId;
     this.creationSpaceId.set(zones.some(zone => zone.id === selected) ? selected! : zones[0]?.id ?? '');
     this.deviceDialogMode.set('new');
-    this.deviceDialogOpen.set(true);
     this.deviceFormError.set('');
+    this.esp32Outcome.set(undefined);
+    this.esp32ActivationError.set('');
+    this.esp32Channel = '';
+    this.esp32Suffix = '';
     this.existingDeviceId = '';
-    this.selectRegistrationCategory(this.deviceCategory());
-    this.deviceWorkspace.loadFleet().subscribe({
-      error: () => this.deviceFormError.set('No se pudo cargar el catálogo de dispositivos existentes.'),
+    this.selectRegistrationCategory(category);
+    this.deviceDialogOpen.set(true);
+    if (category !== 'ESP32') this.loadExistingDevices();
+  }
+
+  closeDeviceManager(): void {
+    if (!this.deviceDialogBusy()) this.deviceDialogOpen.set(false);
+  }
+
+  dismissDeviceDialogOnEscape(event: Event): void {
+    if (!this.deviceDialogOpen()) return;
+    event.preventDefault();
+    this.closeDeviceManager();
+  }
+
+  setDeviceDialogMode(mode: 'new' | 'existing'): void {
+    this.deviceDialogMode.set(mode);
+    this.deviceFormError.set('');
+    if (mode === 'existing' && this.registrationCategory() !== 'ESP32') this.loadExistingDevices();
+  }
+
+  changeRegistrationZone(zoneId: string): void {
+    const previousZone = this.registrationZones().find(zone => zone.id === this.creationSpaceId());
+    const updateName = this.esp32Name === this.suggestedEsp32Name(previousZone?.name);
+    const updateCode = this.esp32Code === suggestEsp32Code(previousZone?.name ?? '', this.esp32Suffix);
+    this.creationSpaceId.set(zoneId);
+    this.existingDeviceId = '';
+    this.deviceFormError.set('');
+    if (this.esp32Suffix) this.setEsp32Suggestions(updateName, updateCode);
+  }
+
+  private setEsp32Suggestions(updateName = true, updateCode = true): void {
+    const zoneName = this.registrationZones().find(zone => zone.id === this.creationSpaceId())?.name;
+    if (updateName) this.esp32Name = this.suggestedEsp32Name(zoneName);
+    if (updateCode) this.esp32Code = suggestEsp32Code(zoneName ?? '', this.esp32Suffix);
+  }
+
+  private suggestedEsp32Name(zoneName?: string): string {
+    return zoneName ? `ESP32 · ${zoneName}`.slice(0, 120) : 'ESP32';
+  }
+
+  private loadExistingDevices(): void {
+    this.deviceWorkspace.loadFleet().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      error: () => {
+        if (this.registrationCategory() !== 'ESP32') {
+          this.deviceFormError.set('Unable to load registered devices.');
+        }
+      },
     });
   }
 
@@ -362,13 +486,21 @@ export class FloorPlanEditorPage implements OnInit {
     // An area can be unlinked, but a registered device must reference a real zone.
     // Do not filter these zones by Normal/Warning/Critical monitoring status.
     if (!building || !this.registrationZones().some(zone => zone.id === zoneId)) {
-      this.deviceFormError.set('Selecciona cualquier zona real de este piso. Si aún no existe, créala en Áreas.');
+      if (this.registrationCategory() === 'ESP32') {
+        this.deviceFormError.set('Select an active zone on this floor.');
+        return;
+      }
+      this.deviceFormError.set('Select an active zone on this floor.');
+      return;
+    }
+    if (this.registrationCategory() === 'ESP32') {
+      this.submitEsp32(building.id, zoneId);
       return;
     }
     if (this.deviceDialogMode() === 'existing') {
       const candidate = this.existingDeviceCandidates().find(row => row.catalog.id === this.existingDeviceId);
       if (!candidate || candidate.catalog.assignment.zoneId !== zoneId) {
-        this.deviceFormError.set('Selecciona un dispositivo existente de la zona elegida y de la categoría correcta.');
+        this.deviceFormError.set('Select a compatible device in the selected zone.');
         return;
       }
       this.placeDeviceInitial(candidate.catalog.id);
@@ -382,21 +514,21 @@ export class FloorPlanEditorPage implements OnInit {
     const variable = this.newDeviceVariable.trim().toUpperCase();
     const capabilityCode = category === 'DISPLAY' ? 'LOCAL_STATUS_DISPLAY' : variable;
     const unit = this.newDeviceUnit.trim();
-    if (!name) { this.deviceFormError.set('Ingresa el nombre del dispositivo.'); return; }
+    if (!name) { this.deviceFormError.set('Enter a device name of up to 120 characters.'); return; }
     if (!/^[A-Za-z0-9_-]+$/.test(code)) {
-      this.deviceFormError.set('El código solo admite letras ASCII, números, guiones y guiones bajos. Ejemplo: GAS_SENSOR_A.');
+      this.deviceFormError.set('Use up to 64 ASCII letters, digits, hyphens or underscores for the code.');
       return;
     }
     if (!/^[A-Z][A-Z0-9_]*$/.test(capabilityCode)) {
-      this.deviceFormError.set('Selecciona un código de capacidad válido.');
+      this.deviceFormError.set('Select a valid capability.');
       return;
     }
     if (category === 'SENSOR' && !unit) {
-      this.deviceFormError.set('Indica la unidad de la medición.');
+      this.deviceFormError.set('Enter the measurement unit.');
       return;
     }
     if (category === 'ACTUATOR' && !this.actuatorCapabilities.some(item => item.code === capabilityCode)) {
-      this.deviceFormError.set('Selecciona una capacidad de actuación válida.');
+      this.deviceFormError.set('Select a valid actuation capability.');
       return;
     }
 
@@ -422,44 +554,135 @@ export class FloorPlanEditorPage implements OnInit {
             this.newDeviceName = '';
             this.newDeviceCode = '';
           } else {
-            this.deviceFormError.set('Registrado en el servidor, pero no se pudo actualizar la lista. Recarga antes de intentar otra vez.');
+            this.deviceFormError.set('Device registered. Refresh the catalog before retrying.');
           }
         },
         error: () => {
           this.deviceDialogBusy.set(false);
-          this.deviceFormError.set('Dispositivo registrado; no se pudo actualizar la lista. Recarga antes de volver a registrarlo.');
+          this.deviceFormError.set('Device registered. Refresh the catalog before retrying.');
         },
       }),
       error: (error: { message?: string }) => {
         this.deviceDialogBusy.set(false);
-        this.deviceFormError.set(error.message ?? 'No se pudo registrar el dispositivo.');
+        this.deviceFormError.set(error.message ?? 'Unable to register the device.');
       },
     });
   }
 
-  private placeDeviceInitial(deviceId: string): void {
+  private submitEsp32(buildingId: string, zoneId: string): void {
+    const channel = normalizeThingSpeakChannel(this.esp32Channel);
+    if (!channel) {
+      this.deviceFormError.set(this.esp32ChannelError);
+      this.esp32ChannelInput?.nativeElement.focus();
+      return;
+    }
+    const existingMode = this.deviceDialogMode() === 'existing';
+    if (!existingMode && (!this.esp32Name.trim() || this.esp32Name.trim().length > 120)) {
+      this.deviceFormError.set('Enter a device name of up to 120 characters.');
+      return;
+    }
+    if (!existingMode && !/^[a-z0-9_-]{1,64}$/i.test(this.esp32Code.trim())) {
+      this.deviceFormError.set('Use up to 64 ASCII letters, digits, hyphens or underscores for the code.');
+      return;
+    }
+    const payload = buildEsp32Registration(this.esp32Name, this.esp32Code, buildingId, zoneId, channel);
+    const request: Observable<DeviceRegistrationOutcome | undefined> = existingMode
+      ? this.deviceWorkspace.findByExternalReference(payload.externalReference).pipe(
+          map(record => record ? { record, source: 'existing' as const } : undefined),
+        )
+      : this.deviceWorkspace.registerReferencedDevice(payload);
+    this.deviceDialogBusy.set(true);
+    request.pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.deviceDialogBusy.set(false)),
+    ).subscribe({
+      next: outcome => {
+        if (outcome) this.esp32Outcome.set(outcome);
+        else this.deviceFormError.set('No device with this reference was found in your organization.');
+      },
+      error: error => this.deviceFormError.set(this.esp32Error(error, existingMode ? 'lookup' : 'register')),
+    });
+  }
+
+  changeEsp32Channel(value: string): void {
+    this.esp32Channel = value;
+    if (this.deviceFormError() === this.esp32ChannelError) this.deviceFormError.set('');
+  }
+
+  activateEsp32(): void {
+    const outcome = this.esp32Outcome();
+    if (this.deviceDialogBusy() || !outcome || !this.esp32CanPlace() ||
+        outcome.record.device.administrativeStatus !== 'INACTIVE') return;
+    this.esp32ActivationError.set('');
+    this.deviceDialogBusy.set(true);
+    this.deviceWorkspace.activateRegisteredDevice(outcome.record).pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.deviceDialogBusy.set(false)),
+    ).subscribe({
+      next: record => {
+        this.esp32Outcome.set({ ...outcome, record });
+        this.registrationResult?.focus();
+        if (this.store.devices().some(device => device.id === record.device.id)) {
+          this.deviceWorkspace.projectPlanDevice(record);
+        }
+      },
+      error: error => this.esp32ActivationError.set(this.esp32Error(error, 'activate')),
+    });
+  }
+
+  placeEsp32(): void {
+    const outcome = this.esp32Outcome();
+    if (!outcome || !this.esp32CanPlace() || this.deviceDialogBusy()) return;
+    this.deviceWorkspace.projectPlanDevice(outcome.record);
+    if (this.placeDeviceInitial(outcome.record.device.id, true)) this.closeDeviceManager();
+  }
+
+  private esp32Error(error: unknown, operation: 'lookup' | 'register' | 'activate'): string {
+    if (isApiError(error)) {
+      if (error.status === 401) return 'Your session expired. Sign in again.';
+      if (error.status === 403) return 'You do not have permission for this device operation.';
+      if (operation === 'register' && error.status === 409) {
+        return 'Registration conflict. Check the code and confirm that the zone is active.';
+      }
+      if (operation === 'register' && error.status === 400) {
+        return 'The server rejected the device data. Check the form and try again.';
+      }
+    }
+    if (operation === 'activate') return 'Activation could not be confirmed. The registration is still available; retry activation.';
+    if (operation === 'lookup') return 'Unable to look up this reference. Try again.';
+    return 'Registration could not be confirmed. Retrying checks the reference before sending another request.';
+  }
+
+  private placeDeviceInitial(deviceId: string, esp32 = false): boolean {
     const device = this.store.devices().find((item) => item.id === deviceId);
     const zone = this.registrationZones().find((item) => item.id === device?.spaceId);
     if (!device || !zone) {
-      this.snackBar.open('Dispositivo sin zona en este piso. Comprueba su asignación en Dispositivos.', 'Cerrar', { duration: 4500 });
-      return;
+      this.showEditorNotice('Check the device assignment. It must have a zone on this floor.', 4500);
+      return false;
     }
     // The projection effect may not have run yet after loadFleet(). Attach it immediately.
     this.spaces.update(spaces => spaces.map(space => space.id === zone.id
       ? { ...space, devices: [...space.devices.filter(item => item.id !== deviceId), device] }
       : space));
     const area = this.areas().find((item) => item.spaceId === zone.id);
-    if (area) {
+    if (!device.floorPlanPosition && area) {
       const point = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
       this.moveDeviceLocally(device.id, zone.id, point);
       this.store.updateDevicePosition(this.building()!.id, this.floor()!.id, zone.id, device.id, point);
       this.hasUnsavedChanges.set(true);
-      this.snackBar.open('Dispositivo registrado. Guarda el plano para sincronizar su posición.', 'Cerrar', { duration: 4000 });
-    } else {
-      this.snackBar.open('Dispositivo registrado. Haz clic en un área, pasadizo, baño o cualquier punto del plano para colocarlo.', 'Cerrar', { duration: 6000 });
+      this.showEditorNotice(esp32 ? 'Save the floor plan to synchronize the ESP32 position.' :
+        'Save the floor plan to synchronize the device position.', 4000);
+    } else if (!device.floorPlanPosition) {
+      this.showEditorNotice(esp32 ? 'Choose a point on the floor plan to place the ESP32.' :
+        'Choose a point on the floor plan to place the device.', 6000);
     }
     this.leftPanel.set('devices');
-    this.selectDevice(device.id);
+    this.selectDevice(device.id, !esp32 || !!device.floorPlanPosition || !!area);
+    return true;
+  }
+
+  private showEditorNotice(message: string, duration: number): void {
+    this.snackBar.open(this.language.translateText(message), this.language.translateText('Close'), { duration });
   }
 
   ngOnInit(): void {
@@ -470,10 +693,20 @@ export class FloorPlanEditorPage implements OnInit {
 
   private loadFloor(buildingId: string, floorId: string): void {
     const restoreKey = `${buildingId}:${floorId}`;
-    if (!this.restoredFloorKeys.has(restoreKey)) {
-      this.restoredFloorKeys.add(restoreKey);
+    if (this.store.getFloor(buildingId, floorId) && this.loadedFloorKey !== restoreKey) {
+      this.loadedFloorKey = restoreKey;
       this.planSyncStatus.set('LOADING');
-      this.planHydration.hydrate(this.store, buildingId, floorId).subscribe(result => {
+      this.deviceWorkspace.loadPlanDevices(buildingId).pipe(
+        catchError(() => {
+          this.snackBar.open(this.language.translateText('Some floor devices could not be refreshed.'),
+            this.language.translateText('Close'), { duration: 4500 });
+          return of(undefined);
+        }),
+        switchMap(() => this.planHydration.hydrate(this.store, buildingId, floorId)),
+        takeUntilDestroyed(this.destroyRef),
+      ).subscribe(result => {
+        if (this.route.snapshot.paramMap.get('buildingId') !== buildingId ||
+            this.route.snapshot.paramMap.get('floorId') !== floorId) return;
         if (result.error && result.source === 'EMPTY') {
           this.planSyncStatus.set('ERROR');
           this.snackBar.open(result.error.message || 'The server plan could not be loaded.', 'Close', { duration: 4500 });
@@ -534,7 +767,7 @@ export class FloorPlanEditorPage implements OnInit {
   }
 
   requestFloorSwitch(floorId: string): void {
-    if (!floorId || floorId === this.floor()?.id) return;
+    if (!floorId || floorId === this.floor()?.id || this.planSyncStatus() === 'SYNCING') return;
     if (this.hasUnsavedChanges()) {
       this.pendingFloorId.set(floorId);
       return;
@@ -988,14 +1221,16 @@ export class FloorPlanEditorPage implements OnInit {
   save(): void {
     const building = this.building();
     const floor = this.floor();
-    if (!building || !floor) return;
+    if (!building || !floor || !this.canSaveFloorPlan()) return;
+    const pending = this.localPlans.loadPending(building.id, floor.name);
     const spaces = this.spaces().map((space) => ({
       ...space,
       devices: this.devicesForSpace(space),
     }));
-    const state = this.localPlans.capture(
+    const state = pending && !this.hasUnsavedChanges() ? pending.state : this.localPlans.capture(
       building.id, floor.name, this.planImageUrl(), this.elements(), spaces);
-    const result = this.localPlans.saveState(state);
+    const baseEtag = pending ? pending.baseEtag : this.remotePlans.versionFor(building.id, floor.name);
+    const result = this.localPlans.saveState(state, { baseEtag });
     if (result.ok) {
       this.store.updateFloor(building.id, {
         ...floor,
@@ -1023,18 +1258,19 @@ export class FloorPlanEditorPage implements OnInit {
       }
       this.hasUnsavedChanges.set(false);
       this.planSyncStatus.set('SYNCING');
-      this.remotePlans.save(state).subscribe({
-        next: () => {
+      this.remotePlans.syncDraft({ state, baseEtag }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: remote => {
+          this.localPlans.saveState(remote);
           this.planSyncStatus.set('SYNCED');
-          this.finishSaveNavigation();
-          this.snackBar.open('Plan synchronized with the server.', 'Close', {
+          if (!this.hasUnsavedChanges()) this.finishSaveNavigation();
+          this.snackBar.open(this.language.translateText('Plan synchronized with the server.'), this.language.translateText('Close'), {
             duration: 3000, horizontalPosition: 'right', verticalPosition: 'top',
           });
         },
-        error: () => {
-          this.planSyncStatus.set('ERROR');
-          this.finishSaveNavigation();
-          this.snackBar.open('Server sync failed; the plan remains saved in this browser.', 'Close', {
+        error: error => {
+          this.planSyncStatus.set(isApiError(error) && error.status === 409 ? 'CONFLICT' : 'LOCAL_ONLY');
+          this.pendingFloorId.set(undefined);
+          this.snackBar.open(this.language.translateText(this.planSyncMessage()), this.language.translateText('Close'), {
             duration: 5000, horizontalPosition: 'right', verticalPosition: 'top',
           });
         },
@@ -1044,6 +1280,26 @@ export class FloorPlanEditorPage implements OnInit {
       duration: 5000,
       horizontalPosition: 'right',
       verticalPosition: 'top',
+    });
+  }
+
+  loadServerPlan(): void {
+    const building = this.building();
+    const floor = this.floor();
+    if (!building || !floor || this.planSyncStatus() !== 'CONFLICT' ||
+        !window.confirm(this.language.translateText('Replace this browser draft with the server plan?'))) return;
+    this.planSyncStatus.set('SYNCING');
+    this.remotePlans.load(building.id, floor.name).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: state => {
+        if (!state || !this.localPlans.saveState(state).ok ||
+            !this.localPlans.restoreStateToStore(this.store, building.id, floor.id, state)) {
+          this.planSyncStatus.set('CONFLICT');
+          return;
+        }
+        this.loadFloor(building.id, floor.id);
+        this.planSyncStatus.set('SYNCED');
+      },
+      error: () => this.planSyncStatus.set('CONFLICT'),
     });
   }
 
@@ -1215,6 +1471,7 @@ export class FloorPlanEditorPage implements OnInit {
               buildingId: persisted.buildingId,
               floorId: floor.id,
               name: persisted.name,
+              availableForAssignment: persisted.availableForAssignment,
               roomNumber: persisted.zoneCode,
               type: this.areaType(),
               sensitivity: this.areaSensitivity(),
@@ -1329,9 +1586,7 @@ export class FloorPlanEditorPage implements OnInit {
     const device = this.selectedDevice();
     const placement = visualPlacementForAssignedZone(device, point, this.spaces());
     if (!placement) {
-      this.snackBar.open('Selecciona un dispositivo con zona real y una posición dentro del plano.', 'Cerrar', {
-        duration: 3500,
-      });
+      this.showEditorNotice('Select a device assigned to a zone and choose a point within the plan.', 3500);
       return;
     }
     // Physical coordinates are independent of the zone's drawn polygon and risk state.
@@ -1342,7 +1597,7 @@ export class FloorPlanEditorPage implements OnInit {
     const floor = this.floor();
     if (building && floor) this.store.updateDevicePosition(building.id, floor.id, placement.zoneId, device!.id, placement.position);
     this.selectedTool.set('Select');
-    this.snackBar.open('Dispositivo ubicado. Guarda el plano para sincronizar la posición.', 'Cerrar', { duration: 3500 });
+    this.showEditorNotice('Save the floor plan to synchronize the device position.', 3500);
   }
 
   private finishDeviceDrag(drag: DragState): void {
@@ -1354,9 +1609,7 @@ export class FloorPlanEditorPage implements OnInit {
       this.undoStack.pop();
       this.hasUnsavedChanges.set(drag.dirtyBefore ?? false);
       this.updateHistoryState();
-      this.snackBar.open('Suelta el dispositivo dentro del lienzo del piso.', 'Cerrar', {
-        duration: 3500,
-      });
+      this.showEditorNotice('Drop the device within the floor plan.', 3500);
       return;
     }
     this.moveDeviceLocally(original.id, placement.zoneId, placement.position);
@@ -1551,7 +1804,6 @@ export class FloorPlanEditorPage implements OnInit {
       }
     }
     this.store.setRules(rules);
-    this.spaces().forEach((space) => this.response.reconcile(space.id));
   }
   private updateHistoryState(): void {
     this.canUndo.set(this.undoStack.length > 0);

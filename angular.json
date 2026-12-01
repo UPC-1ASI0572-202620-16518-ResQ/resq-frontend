@@ -80,6 +80,17 @@
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
+            },
+            "qa": {
+              "fileReplacements": [
+                {
+                  "replace": "src/environments/environment.ts",
+                  "with": "src/environments/environment.qa.ts"
+                }
+              ],
+              "optimization": false,
+              "extractLicenses": false,
+              "sourceMap": true
             }
           },
           "defaultConfiguration": "production"
@@ -92,6 +103,9 @@
             },
             "development": {
               "buildTarget": "resq-frontend:build:development"
+            },
+            "qa": {
+              "buildTarget": "resq-frontend:build:qa"
             }
           },
           "defaultConfiguration": "development"
@@ -99,7 +113,7 @@
         "test": {
           "builder": "@angular/build:unit-test",
           "options": {
-            "buildTarget": "resq-frontend:build:development",
+            "buildTarget": "resq-frontend:build:qa",
             "tsConfig": "tsconfig.spec.json",
             "runner": "vitest"
           }

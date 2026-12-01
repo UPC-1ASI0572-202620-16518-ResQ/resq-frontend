@@ -57,7 +57,7 @@ interface PrototypeReading {
           <article class="sensor"><span class="label">📶 Señal Wi-Fi</span><strong>{{item.wifiRssiDbm === null ? '—' : item.wifiRssiDbm}}</strong><span class="unit">dBm · RSSI</span></article>
           <article class="sensor" [class.warning]="item.alertFlag === 1"><span class="label">🚨 Alerta del firmware</span><strong class="state">{{item.alertFlag === null ? '—' : item.alertFlag === 1 ? 'ACTIVA' : 'NORMAL'}}</strong><span class="unit">Campo 4 · Bandera reportada por ESP32</span></article>
         </section>
-        <p class="footnote">Los datos pueden ser reales o del modo DEMO del ESP32. Esta vista muestra la bandera del firmware; no equivale a una alerta/incident persistido del backend. Si el dispositivo deja de transmitir, se conserva la última lectura y se marca como antigua.</p>
+        <p class="footnote">El canal puede contener lecturas físicas y valores del modo DEMO del ESP32. El firmware no etiqueta su procedencia. El indicador mostrado proviene del firmware; las alertas e incidentes de ResQ se consultan por separado. Si el dispositivo deja de transmitir, se conserva la última lectura y se indica su antigüedad.</p>
       }
     </main>
   `,
@@ -104,7 +104,7 @@ export class PrototypeTelemetryPage {
         return this.http.get<PrototypeReading | { message: string }>(
           `${environment.apiBaseUrl}/api/v1/prototype/telemetry/latest`,
         ).pipe(catchError(() => {
-          this.error.set('No se pudo consultar la telemetría. Revisa la configuración del backend en Render.');
+          this.error.set('No se pudo consultar la telemetría del prototipo. Inténtalo de nuevo más tarde.');
           this.loading.set(false);
           return of(null);
         }));

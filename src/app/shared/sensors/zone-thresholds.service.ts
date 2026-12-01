@@ -19,6 +19,21 @@ export class ZoneThresholdsService {
     return this.profiles()[zoneId] ?? [];
   }
 
+  invalidate(zoneId: string, rules?: DetectionRuleRecord[]): void {
+    if (!zoneId) return;
+    if (rules) {
+      this.requested.add(zoneId);
+      this.profiles.update((current) => ({ ...current, [zoneId]: [...rules] }));
+      return;
+    }
+    this.requested.delete(zoneId);
+    this.profiles.update((current) => {
+      const next = { ...current };
+      delete next[zoneId];
+      return next;
+    });
+  }
+
   private ensure(zoneId: string): void {
     if (this.requested.has(zoneId)) return;
     this.requested.add(zoneId);

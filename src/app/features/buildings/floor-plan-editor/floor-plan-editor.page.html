@@ -18,12 +18,14 @@
           </select></label
         ><button type="button" class="danger" (click)="clearPlan()">
           <mat-icon>delete_outline</mat-icon>Clear Plan</button
-        ><button type="button" class="primary" (click)="save()" [disabled]="!hasUnsavedChanges()">
-          <mat-icon>save</mat-icon>Save Floor Plan
+        >@if (planSyncStatus() === 'CONFLICT') {
+          <button type="button" (click)="loadServerPlan()">Load server plan</button>
+        }<button type="button" class="primary" (click)="save()" [disabled]="!canSaveFloorPlan()">
+          <mat-icon>save</mat-icon>{{ planSyncStatus() === 'LOCAL_ONLY' ? 'Retry plan sync' : 'Save Floor Plan' }}
         </button>
       </div>
     </header>
-    <p class="local-plan-notice" [class.synced]="planSyncStatus() === 'SYNCED' && !hasUnsavedChanges()" [class.error]="planSyncStatus() === 'ERROR'">{{ planSyncMessage() }}</p>
+    <p class="local-plan-notice" aria-live="polite" [class.synced]="planSyncStatus() === 'SYNCED' && !hasUnsavedChanges()" [class.error]="planSyncStatus() === 'ERROR' || planSyncStatus() === 'CONFLICT'">{{ planSyncMessage() }}</p>
 
     <nav class="toolbar" aria-label="Floor plan tools">
       @for (tool of tools; track tool.name) {
@@ -31,7 +33,7 @@
           type="button"
           [class.active]="selectedTool() === tool.name"
           [attr.aria-pressed]="selectedTool() === tool.name"
-          [attr.aria-label]="tool.name + ' tool'"
+          [attr.aria-label]="tool.name"
           (click)="selectTool(tool.name)"
         >
           <mat-icon>{{ tool.icon }}</mat-icon
@@ -72,7 +74,6 @@
         <header>
           <div>
             <h2>Plan elements</h2>
-            <p>Organize the canvas context</p>
           </div>
           <mat-icon>tune</mat-icon>
         </header>
@@ -91,6 +92,14 @@
             <mat-icon>sensors</mat-icon>Devices
           </button>
         </nav>
+        <div class="plan-device-actions">
+          <button class="add-plan-device esp32-quick-action" type="button" (click)="openDeviceManager('ESP32')" aria-haspopup="dialog">
+            <mat-icon aria-hidden="true">memory</mat-icon><span>Add ESP32</span>
+          </button>
+          <button class="add-plan-device" type="button" (click)="openDeviceManager()" aria-haspopup="dialog">
+            <mat-icon aria-hidden="true">add</mat-icon><span>Add device</span>
+          </button>
+        </div>
         @if (leftPanel() === 'areas') {
           <div class="space-list area-list">
             @for (area of areas(); track area.id) {
@@ -137,22 +146,19 @@
           }
         }
         @if (leftPanel() === 'devices') {
-          <button type="button" class="add-plan-device" (click)="openDeviceManager()" title="Select or register a real device and place it">
-            <mat-icon>add</mat-icon>Add device
-          </button>
           <nav class="device-category-tabs">
             <button
               type="button"
               [class.active]="deviceCategory() === 'SENSOR'"
               (click)="deviceCategory.set('SENSOR')"
             >
-              Sensores</button
+              Sensors</button
             ><button
               type="button"
               [class.active]="deviceCategory() === 'ACTUATOR'"
               (click)="deviceCategory.set('ACTUATOR')"
             >
-              Actuadores</button
+              Actuators</button
             ><button
               type="button"
               [class.active]="deviceCategory() === 'DISPLAY'"
@@ -178,44 +184,28 @@
                     : 'Actuators'
               }}
             </h3>
-            @for (item of categorizedDevices(); track item.device.id + '-' + item.capability.id) {
-              <button
-                type="button"
-                [class.active]="
-                  selection()?.kind === 'device' && selection()?.id === item.device.id
-                "
-                (click)="selectDevice(item.device.id)"
-              >
-                <mat-icon>{{
-                  deviceCategory() === 'SENSOR'
-                    ? 'sensors'
-                    : deviceCategory() === 'DISPLAY'
-                      ? 'display_settings'
-                      : 'bolt'
-                }}</mat-icon
-                ><span
-                  ><b>{{ item.capability.name }}</b
-                  ><small
-                    >{{ item.device.code }} ·
-                    {{ item.capability.state || item.device.status }}</small
-                  >
-                  @if (!item.device.floorPlanPosition) {
-                    <em>Unplaced</em>
+            @for (item of categorizedDevices(); track item.device.id) {
+              <article class="plan-device-item" [class.active]="selectedDevice()?.id === item.device.id">
+                <button type="button" (click)="selectDevice(item.device.id)"
+                  [attr.aria-pressed]="selectedDevice()?.id === item.device.id">
+                  <mat-icon aria-hidden="true">{{
+                    isEsp32(item.device) ? 'memory' : deviceCategory() === 'SENSOR' ? 'sensors' :
+                    deviceCategory() === 'DISPLAY' ? 'display_settings' : 'bolt'
+                  }}</mat-icon>
+                  <span>
+                    <b>{{ deviceLabel(item.device) }}</b>
+                    <small>{{ item.device.code }}</small>
+                    @if (!item.device.floorPlanPosition) { <em>Unplaced</em> }
+                  </span>
+                </button>
+                <ul class="plan-device-capabilities">
+                  @for (capability of item.capabilities; track capability.id) {
+                    <li><span>{{ capability.name }}</span>@if (capability.unit) { <small>{{ capability.unit }}</small> }</li>
                   }
-                </span>
-              </button>
+                </ul>
+              </article>
             } @empty {
-              <p>
-                No
-                {{
-                  deviceCategory() === 'SENSOR'
-                    ? 'sensors'
-                    : deviceCategory() === 'DISPLAY'
-                      ? 'displays'
-                      : 'actuators'
-                }}
-                on this floor.
-              </p>
+              <p>No devices in this category on this floor.</p>
             }
           </section>
         }
@@ -245,9 +235,7 @@
         [class.pan-cursor]="selectedTool() === 'Pan'"
       >
         <div class="canvas-title">
-          <span
-            ><b>{{ selectedTool() }}</b> tool</span
-          ><small>Logical canvas: 1000 × 500</small>
+          <b>{{ selectedTool() }}</b>
         </div>
         <svg
           #canvas
@@ -397,20 +385,27 @@
                 tabindex="0"
                 role="button"
                 [attr.aria-label]="deviceLabel(device)"
+                [attr.aria-pressed]="selectedDevice()?.id === device.id"
                 (keydown.enter)="selectDevice(device.id)"
+                (keydown.space)="$event.preventDefault(); selectDevice(device.id)"
                 (pointerdown)="beginDeviceDrag($event, device.id)"
               >
-                @if (deviceCategoryFor(device) === 'ACTUATOR') {
+                @if (isEsp32(device)) {
+                  <rect x="-13" y="-13" width="26" height="26" rx="6" />
+                  <foreignObject class="esp32-marker-glyph" x="-9" y="-9" width="18" height="18" aria-hidden="true">
+                    <mat-icon>memory</mat-icon>
+                  </foreignObject>
+                } @else if (deviceCategoryFor(device) === 'ACTUATOR') {
                   <rect x="-12" y="-12" width="24" height="24" rx="5" />
                 } @else if (deviceCategoryFor(device) === 'DISPLAY') {
                   <polygon points="0,-14 14,0 0,14 -14,0" />
                 } @else {
                   <circle r="12" />
                 }
-                <text y="4">{{ deviceLetter(device) }}</text>
+                @if (!isEsp32(device)) { <text y="4">{{ deviceLetter(device) }}</text> }
                 <title>
-                  {{ deviceLabel(device) }} · {{ device.name }} · {{ device.code }} ·
-                  {{ device.type }} · {{ device.status }} · {{ assignedSpaceLabel(device) }}
+                  {{ deviceLabel(device) }} · {{ device.code }} ·
+                  {{ isEsp32(device) ? 'ESP32 / IoT' : device.type }} · {{ device.status }} · {{ assignedSpaceLabel(device) }}
                 </title>
               </g>
             }
@@ -493,8 +488,17 @@
                 <mat-icon>close</mat-icon>
               </button>
             </header>
-            @if (selectedDevice() || selectedTool() === 'Device') {
-              <section class="area-properties"><p>Selecciona un dispositivo y haz clic en cualquier parte del plano: área sin configurar, pasadizo o baño. Puedes arrastrarlo después. Su zona administrativa no cambia y la posición se sincroniza al guardar.</p></section>
+            @if (selectedEsp32(); as device) {
+              <section class="area-properties esp32-status">
+                <strong>{{ device.name }}</strong>
+                <span>Device registered</span>
+                <span>{{ device.administrativeStatus === 'ACTIVE' ? 'Device active' :
+                  device.administrativeStatus === 'RETIRED' ? 'Device retired' : 'Device inactive' }}</span>
+                <span><span>ThingSpeak reference registered</span> · {{ device.externalReference }}</span>
+                <ng-container [ngTemplateOutlet]="esp32TelemetryStatus" />
+              </section>
+            } @else if (selectedDevice() || selectedTool() === 'Device') {
+              <section class="area-properties"><p>Select a device and choose a position on the plan. You can drag it later. Moving a marker keeps its assigned zone.</p></section>
             } @else if (selectedArea(); as area) {
               <section class="area-properties">
                 <h3>Area information</h3>
@@ -644,92 +648,173 @@
   }
   @if (deviceDialogOpen()) {
     <div class="editor-dialog-backdrop">
-      <section class="editor-dialog device-registration-dialog" role="dialog" aria-modal="true" aria-labelledby="device-dialog-title">
-        <h2 id="device-dialog-title"><mat-icon>sensors</mat-icon> {{ deviceDialogMode() === 'new' ? 'Registrar' : 'Seleccionar' }} dispositivo</h2>
-        <p class="device-dialog-hint">Registra o selecciona un dispositivo real. Cualquier zona activa del piso es válida, incluso si está en advertencia o crítico.</p>
+      <section class="editor-dialog device-registration-dialog" role="dialog" aria-modal="true"
+        aria-labelledby="device-dialog-title" aria-describedby="device-dialog-hint"
+        cdkTrapFocus [cdkTrapFocusAutoCapture]="true">
+        <h2 id="device-dialog-title" tabindex="-1" cdkFocusInitial>
+          <mat-icon aria-hidden="true">{{ registrationCategory() === 'ESP32' ? 'memory' : 'sensors' }}</mat-icon>
+          {{ deviceDialogMode() === 'new' ? 'Register device' : 'Select device' }}
+        </h2>
+        <p id="device-dialog-hint" class="device-dialog-hint">{{
+          registrationCategory() === 'ESP32'
+            ? (deviceDialogMode() === 'new' ? 'Register one ESP32 with six measurements and a ThingSpeak reference.' :
+              'Find an ESP32 already registered in your organization by its ThingSpeak Channel ID.')
+            : 'Select an active zone on this floor.'
+        }}</p>
 
-        <div class="device-kind-tabs" aria-label="Tipo de dispositivo">
-          <button type="button" [class.active]="deviceCategory() === 'SENSOR'" (click)="selectRegistrationCategory('SENSOR')" [disabled]="deviceDialogBusy()">Sensor</button>
-          <button type="button" [class.active]="deviceCategory() === 'ACTUATOR'" (click)="selectRegistrationCategory('ACTUATOR')" [disabled]="deviceDialogBusy()">Actuador</button>
-          <button type="button" [class.active]="deviceCategory() === 'DISPLAY'" (click)="selectRegistrationCategory('DISPLAY')" [disabled]="deviceDialogBusy()">Display / OLED</button>
+        <div class="device-kind-tabs" role="group" aria-label="Device category">
+          <button type="button" [class.active]="registrationCategory() === 'SENSOR'" [attr.aria-pressed]="registrationCategory() === 'SENSOR'" (click)="selectRegistrationCategory('SENSOR')" [disabled]="deviceDialogBusy() || !!esp32Outcome()">Sensor</button>
+          <button type="button" [class.active]="registrationCategory() === 'ACTUATOR'" [attr.aria-pressed]="registrationCategory() === 'ACTUATOR'" (click)="selectRegistrationCategory('ACTUATOR')" [disabled]="deviceDialogBusy() || !!esp32Outcome()">Actuator</button>
+          <button type="button" [class.active]="registrationCategory() === 'DISPLAY'" [attr.aria-pressed]="registrationCategory() === 'DISPLAY'" (click)="selectRegistrationCategory('DISPLAY')" [disabled]="deviceDialogBusy() || !!esp32Outcome()">Display / OLED</button>
+          <button type="button" [class.active]="registrationCategory() === 'ESP32'" [attr.aria-pressed]="registrationCategory() === 'ESP32'" (click)="selectRegistrationCategory('ESP32')" [disabled]="deviceDialogBusy() || !!esp32Outcome()">ESP32 / IoT</button>
         </div>
-        <div class="device-modal-tabs" aria-label="Origen del dispositivo">
-          <button type="button" [class.active]="deviceDialogMode() === 'new'" (click)="deviceDialogMode.set('new'); deviceFormError.set('')" [disabled]="deviceDialogBusy()">Registrar nuevo</button>
-          <button type="button" [class.active]="deviceDialogMode() === 'existing'" (click)="deviceDialogMode.set('existing'); deviceFormError.set('')" [disabled]="deviceDialogBusy()">Usar existente</button>
+        <div class="device-modal-tabs" role="group" aria-label="Device source">
+          <button type="button" [class.active]="deviceDialogMode() === 'new'" [attr.aria-pressed]="deviceDialogMode() === 'new'" (click)="setDeviceDialogMode('new')" [disabled]="deviceDialogBusy() || !!esp32Outcome()">Register new</button>
+          <button type="button" [class.active]="deviceDialogMode() === 'existing'" [attr.aria-pressed]="deviceDialogMode() === 'existing'" (click)="setDeviceDialogMode('existing')" [disabled]="deviceDialogBusy() || !!esp32Outcome()">Use existing</button>
         </div>
 
         <div class="device-form-fields">
           <label class="device-form-field">
-            <span>Zona real del piso <strong>*</strong></span>
-            <select [ngModel]="creationSpaceId()" (ngModelChange)="creationSpaceId.set($event); existingDeviceId = ''; deviceFormError.set('')" [disabled]="deviceDialogBusy()">
-              <option value="">Selecciona una zona</option>
+            <span>Floor zone <strong aria-hidden="true">*</strong></span>
+            <select aria-required="true" [ngModel]="creationSpaceId()" (ngModelChange)="changeRegistrationZone($event)" [disabled]="deviceDialogBusy() || !!esp32Outcome()">
+              <option value="">Select a zone</option>
               @for (zone of registrationZones(); track zone.id) {
                 <option [value]="zone.id">{{ zone.name }}{{ zone.roomNumber ? ' · ' + zone.roomNumber : '' }}</option>
               }
             </select>
           </label>
           @if (!registrationZones().length) {
-            <p class="device-form-help">Este piso no tiene zonas reales. Primero crea una zona desde la sección Áreas.</p>
+            <p class="device-form-help">This floor has no active zones. Create and save a zone from Areas, then return here.</p>
+          } @else if (registrationCategory() === 'ESP32') {
+            <p class="device-form-help">{{ building()?.name }} · {{ floor()?.name }}</p>
           } @else {
-            <p class="device-form-help">La zona administrativa no limita dónde dibujar el icono. Tras registrar, colócalo en cualquier lugar del plano y guarda.</p>
+            <p class="device-form-help">After registration, place the device on the plan and save its position.</p>
           }
-          @if (deviceDialogMode() === 'existing') {
+          @if (registrationCategory() === 'ESP32') {
+            @if (esp32Outcome(); as outcome) {
+              <div class="esp32-registration-result" aria-live="polite">
+                <strong #esp32Result tabindex="-1">{{ outcome.source === 'created' ? 'Device registered' : 'Existing reference found' }}</strong>
+                <span>{{ outcome.record.device.name }} · {{ outcome.record.device.deviceCode }}</span>
+                <span>{{ outcome.record.device.administrativeStatus === 'ACTIVE' ? 'Device active' :
+                  outcome.record.device.administrativeStatus === 'RETIRED' ? 'Device retired' : 'Device inactive' }}</span>
+                <span><span>ThingSpeak reference registered</span> · {{ outcome.record.device.externalReference?.externalDeviceId }}</span>
+                @if (!esp32CanPlace()) {
+                  <p class="device-form-error" role="alert">This device is not eligible for placement in the selected zone. Its catalog record was left unchanged.</p>
+                } @else {
+                  <p class="device-form-help">Place the device on the floor plan, then save the plan to keep its position.</p>
+                }
+              </div>
+              @if (esp32ActivationError()) {
+                <p class="device-form-error" role="alert">{{ esp32ActivationError() }}</p>
+              }
+              <ng-container [ngTemplateOutlet]="esp32TelemetryStatus" />
+            } @else {
+              @if (deviceDialogMode() === 'new') {
+                <div class="esp32-identity-fields">
+                  <label class="device-form-field">
+                    <span>Device name <strong aria-hidden="true">*</strong></span>
+                    <input aria-required="true" [(ngModel)]="esp32Name" maxlength="120" autocomplete="off" [disabled]="deviceDialogBusy()" />
+                  </label>
+                  <label class="device-form-field">
+                    <span>Device code <strong aria-hidden="true">*</strong></span>
+                    <input aria-required="true" [(ngModel)]="esp32Code" maxlength="64" autocomplete="off" [disabled]="deviceDialogBusy()" />
+                  </label>
+                </div>
+                <p class="device-form-help">{{ esp32Specifications.manufacturer }} · {{ esp32Specifications.model }}</p>
+              }
+              <label class="device-form-field">
+                <span>ThingSpeak Channel ID <strong aria-hidden="true">*</strong></span>
+                <input #esp32ChannelInput aria-required="true" [attr.aria-invalid]="deviceFormError() === esp32ChannelError"
+                  [attr.aria-describedby]="deviceFormError() === esp32ChannelError ? 'esp32-channel-help device-form-error' : 'esp32-channel-help'"
+                  type="text" inputmode="numeric" [ngModel]="esp32Channel" (ngModelChange)="changeEsp32Channel($event)"
+                  maxlength="120" autocomplete="off" [disabled]="deviceDialogBusy()" />
+              </label>
+              <p class="device-form-help" id="esp32-channel-help">In ThingSpeak, open Channels › My Channels, select your channel and copy the Channel ID from Channel Settings.</p>
+              @if (deviceDialogMode() === 'new') {
+                <p class="device-form-help">Confirm the ID before registering. ResQ cannot add or change this reference later.</p>
+                <strong class="esp32-capabilities-title">Measurement capabilities</strong>
+                <ul class="esp32-capabilities">
+                  @for (cap of esp32Capabilities; track cap.code) {
+                    <li><strong>{{ capabilityLabel(cap.code) }}</strong><small><code>{{ cap.code }}</code> · {{ cap.unit }}</small></li>
+                  }
+                </ul>
+              } @else {
+                <p class="device-form-help">To place a device without a ThingSpeak reference, use Add device and choose Use existing.</p>
+              }
+            }
+            <p class="device-form-help">A registered Channel ID does not start telemetry import. Readings appear only when the server is configured for this device.</p>
+          } @else if (deviceDialogMode() === 'existing') {
             <label class="device-form-field">
-              <span>Dispositivo registrado <strong>*</strong></span>
+              <span>Registered device <strong>*</strong></span>
               <select [(ngModel)]="existingDeviceId" [disabled]="deviceDialogBusy()">
-                <option value="">Selecciona un dispositivo compatible</option>
+                <option value="">Select a compatible device</option>
                 @for (row of existingDeviceCandidates(); track row.catalog.id) {
                   <option [value]="row.catalog.id">{{ row.catalog.name }} · {{ row.catalog.deviceCode }}</option>
                 }
               </select>
             </label>
             @if (!existingDeviceCandidates().length) {
-              <p class="device-form-help">No hay dispositivos registrados de esta categoría para la zona seleccionada.</p>
+              <p class="device-form-help">No compatible devices are assigned to this zone.</p>
             }
           } @else {
             <label class="device-form-field">
-              <span>Nombre del dispositivo <strong>*</strong></span>
-              <input [(ngModel)]="newDeviceName" [disabled]="deviceDialogBusy()" placeholder="Ej. Sensor de gas A" autocomplete="off" />
+              <span>Device name <strong>*</strong></span>
+              <input [(ngModel)]="newDeviceName" [disabled]="deviceDialogBusy()" autocomplete="off" />
             </label>
             <label class="device-form-field">
-              <span>Código del dispositivo <strong>*</strong></span>
-              <input [(ngModel)]="newDeviceCode" [disabled]="deviceDialogBusy()" placeholder="Ej. GAS_SENSOR_A" autocomplete="off" />
-              <small>Solo letras ASCII, números, guiones y guiones bajos; sin espacios.</small>
+              <span>Device code <strong>*</strong></span>
+              <input [(ngModel)]="newDeviceCode" [disabled]="deviceDialogBusy()" autocomplete="off" />
+              <small>Use letters, numbers, hyphens or underscores, without spaces.</small>
             </label>
             @if (deviceCategory() === 'SENSOR') {
               <label class="device-form-field">
-                <span>Variable de medición <strong>*</strong></span>
+                <span>Measurement variable <strong>*</strong></span>
                 <select [ngModel]="newDeviceVariable" (ngModelChange)="updateSensorVariable($event)" [disabled]="deviceDialogBusy()">
                   @for (variable of sensorVariables; track variable.code) {
-                    <option [value]="variable.code">{{ variable.label }} · {{ variable.code }}</option>
+                    <option [value]="variable.code">{{ variable.label }}</option>
                   }
                 </select>
               </label>
               <label class="device-form-field">
-                <span>Unidad de medición <strong>*</strong></span>
-                <input [(ngModel)]="newDeviceUnit" [disabled]="deviceDialogBusy()" placeholder="Ej. ppm" />
+                <span>Measurement unit <strong>*</strong></span>
+                <input [(ngModel)]="newDeviceUnit" [disabled]="deviceDialogBusy()" />
               </label>
             } @else if (deviceCategory() === 'ACTUATOR') {
               <label class="device-form-field">
-                <span>Capacidad de actuación <strong>*</strong></span>
+                <span>Actuation capability <strong>*</strong></span>
                 <select [(ngModel)]="newDeviceVariable" [disabled]="deviceDialogBusy()">
                   @for (capability of actuatorCapabilities; track capability.code) {
                     <option [value]="capability.code">{{ capability.label }}</option>
                   }
                 </select>
               </label>
-              <p class="device-form-help">Registrar una capacidad no implica que el hardware haya ejecutado alguna acción.</p>
+              <p class="device-form-help">Registration adds the capability to the catalog. Hardware operation is separate.</p>
             } @else {
-              <p class="device-form-help">El display OLED usará <code>LOCAL_STATUS_DISPLAY</code> como capacidad <code>ACTUATION</code>, clasificada visualmente como display.</p>
+              <p class="device-form-help">The OLED is registered as a local status display.</p>
             }
           }
           @if (deviceFormError()) {
-            <p class="device-form-error" role="alert">{{ deviceFormError() }}</p>
+            <p id="device-form-error" class="device-form-error" role="alert">{{ deviceFormError() }}</p>
           }
         </div>
+        @if (deviceDialogBusy()) {
+          <p class="device-form-help" role="status">{{
+            registrationCategory() !== 'ESP32' ? 'Working…' : esp32Outcome() ? 'Activating device…' :
+            deviceDialogMode() === 'existing' ? 'Looking up the ThingSpeak reference…' : 'Checking the reference and registering the device…'
+          }}</p>
+        }
         <div class="device-modal-actions">
-          <button type="button" (click)="deviceDialogOpen.set(false)" [disabled]="deviceDialogBusy()">Cancelar</button>
-          <button type="button" class="primary" (click)="saveDeviceDialog()" [disabled]="deviceDialogBusy() || !registrationZones().length">{{ deviceDialogBusy() ? 'Guardando…' : deviceDialogMode() === 'new' ? 'Registrar dispositivo' : 'Agregar al plano' }}</button>
+          <button type="button" (click)="closeDeviceManager()" [disabled]="deviceDialogBusy()">{{ esp32Outcome() ? 'Close' : 'Cancel' }}</button>
+          @if (esp32Outcome(); as outcome) {
+            @if (esp32CanPlace() && outcome.record.device.administrativeStatus === 'INACTIVE') {
+              <button type="button" (click)="activateEsp32()" [disabled]="deviceDialogBusy()">{{ esp32ActivationError() ? 'Retry activation' : 'Activate device' }}</button>
+            }
+            <button type="button" class="primary" (click)="placeEsp32()" [disabled]="deviceDialogBusy() || !esp32CanPlace()">Place on floor plan</button>
+          } @else {
+            <button type="button" class="primary" (click)="saveDeviceDialog()" [disabled]="deviceDialogBusy() || !registrationZones().length">{{
+              deviceDialogMode() === 'new' ? 'Register device' : registrationCategory() === 'ESP32' ? 'Find device' : 'Place on floor plan'
+            }}</button>
+          }
         </div>
       </section>
     </div>
@@ -772,3 +857,25 @@
     <a routerLink="/buildings">Back to Buildings</a>
   </div>
 }
+
+<ng-template #esp32TelemetryStatus>
+  <div class="esp32-status" role="status">
+    @if (esp32Telemetry(); as telemetry) {
+      <span>{{ telemetry.measurements === 'available' ? 'Telemetry available' :
+        telemetry.measurements === 'empty' ? 'No current measurements' : 'Unable to query telemetry' }}</span>
+      <span>
+        @switch (telemetry.connection) {
+          @case ('ONLINE') { Connectivity: online }
+          @case ('OFFLINE') { Connectivity: offline }
+          @case ('TIMEOUT') { Connectivity: timeout }
+          @case ('error') { Unable to query connectivity }
+          @default { Connectivity unknown }
+        }
+      </span>
+    } @else {
+      <span>Checking telemetry and connectivity…</span>
+    }
+  </div>
+  <button class="esp32-refresh" type="button" (click)="refreshEsp32Telemetry()"
+    [disabled]="!esp32Telemetry()">Refresh telemetry status</button>
+</ng-template>

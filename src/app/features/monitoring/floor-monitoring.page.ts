@@ -151,7 +151,6 @@ export class FloorMonitoringPage {
           alert.status === 'ACTIVE' && alert.location.buildingId === this.buildingId(),
       ).length,
   );
-  readonly lastSimulation = signal('');
   private readonly analytics = inject(AnalyticsWorkspaceFacade);
   readonly zoneDevices = computed(() => this.analytics.devices()
     .filter((row) => !!this.selected() && row.location.zoneId === this.selected()!.id));
@@ -170,10 +169,11 @@ export class FloorMonitoringPage {
     .filter((alert) => alert.location.zoneId === this.selected()?.id)
     .sort((a, b) => b.generatedAt.getTime() - a.generatedAt.getTime())
     .slice(0, 8));
-  readonly planLoadStatus = signal<'LOADING' | 'REMOTE' | 'LOCAL' | 'EMPTY' | 'ERROR'>('LOADING');
+  readonly planLoadStatus = signal<'LOADING' | 'REMOTE' | 'DRAFT' | 'LOCAL' | 'EMPTY' | 'ERROR'>('LOADING');
   readonly planLoadMessage = computed(() => ({
     LOADING: 'Checking the remote floor plan…',
     REMOTE: 'Floor plan synchronized with the server.',
+    DRAFT: 'Showing a local draft with changes pending synchronization.',
     LOCAL: 'Showing the browser fallback because the remote plan is unavailable.',
     EMPTY: 'This floor does not have a saved plan yet.',
     ERROR: 'The remote floor plan could not be loaded; current data was not replaced.',
@@ -207,7 +207,8 @@ export class FloorMonitoringPage {
           this.planLoadStatus.set('ERROR');
           this.snack.open(result.error.message || 'The server plan could not be loaded.', 'Close', { duration: 4500 });
         } else this.planLoadStatus.set(
-          result.source === 'REMOTE' ? 'REMOTE' : result.source === 'EMPTY' ? 'EMPTY' : 'LOCAL');
+          result.source === 'REMOTE' ? 'REMOTE' :
+            result.source === 'PENDING' ? 'DRAFT' : result.source === 'EMPTY' ? 'EMPTY' : 'LOCAL');
       });
     });
   }
@@ -302,9 +303,5 @@ export class FloorMonitoringPage {
   }
   minutesAgo(alert: AlertWorkspaceRow): number {
     return Math.max(1, Math.round((Date.now() - alert.generatedAt.getTime()) / 60000));
-  }
-  simulateGas(value: number): void {
-    void value;
-    this.snack.open('Telemetry simulation is disabled when using the real backend.', 'Close', { duration: 3500 });
   }
 }

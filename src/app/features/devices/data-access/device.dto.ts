@@ -95,7 +95,9 @@ export interface RegisterDeviceResourceDto {
     ExternalDeviceReferenceResourceDto;
 
   capabilities:
-    CapabilityDefinitionResourceDto[];
+    Array<Omit<CapabilityDefinitionResourceDto, 'kind'> & {
+      kind: CapabilityKind | Lowercase<CapabilityKind>;
+    }>;
 }
 
 export interface UpdateDeviceDetailsResourceDto {
