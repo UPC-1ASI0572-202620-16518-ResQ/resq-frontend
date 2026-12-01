@@ -289,6 +289,12 @@ export class IncidentWorkspaceFacade {
     return this.alertFacade.canDecideAuthorization(execution);
   }
 
+  /** True when the signed-in user is the incident assignee (only they can record actions). */
+  isAssignedToCurrentUser(row: IncidentWorkspaceRow): boolean {
+    const userId = this.user.profile()?.userId;
+    return !!userId && row.incident.assignedTo === userId;
+  }
+
   actorLabel(userId?: string): string {
     if (!userId) return 'Pending';
     const profile = this.user.profile();
