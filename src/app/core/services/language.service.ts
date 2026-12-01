@@ -1,5 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { REDESIGN_PHRASES_ES, REDESIGN_UI_ES } from './i18n-redesign.es';
+import { INCIDENTS_PHRASES_ES, INCIDENTS_UI_ES } from './i18n-incidents.es';
 
 export type AppLanguage = 'en' | 'es';
 
@@ -27,6 +28,7 @@ const ES: Record<string, string> = {
 
 const UI_ES: Record<string, string> = {
   ...REDESIGN_UI_ES,
+  ...INCIDENTS_UI_ES,
   'Add ESP32': 'Agregar ESP32',
   'No devices in this category on this floor.': 'No hay dispositivos de esta categoría en este piso.',
   'Displays': 'Pantallas',
@@ -411,6 +413,7 @@ const UI_ES_CASE_INSENSITIVE = new Map(
 );
 
 const PHRASES_ES: Array<[RegExp, string]> = [
+  ...INCIDENTS_PHRASES_ES,
   ...REDESIGN_PHRASES_ES,
   [/\bUnassigned\b/gi, 'Sin asignar'], [/\bUnknown\b/gi, 'Desconocido'], [/\bPending\b/gi, 'Pendiente'],
   [/\bFloor Plan\b/g, 'Plano'], [/\bFloor (\d+)\b/g, 'Piso $1'], [/\bRoom\b/g, 'Sala'],
