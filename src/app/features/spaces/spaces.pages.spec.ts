@@ -301,10 +301,13 @@ describe('SpaceDetailPage monitoring configuration', () => {
     expect(value('operator')).toBe('GREATER_THAN');
     expect(value('threshold')).toBe('12');
     expect(form.querySelector('[type="submit"]')?.textContent).toContain('Save changes');
+    expect(form.getAttribute('aria-describedby')).toBe('zone-rule-history-note');
+    expect(root.querySelector('#zone-rule-history-note')?.textContent).toContain('Earlier incidents retain the rule and evidence');
 
     form.querySelector<HTMLButtonElement>('[type="button"]')!.click();
     fixture.detectChanges();
     expect(root.querySelector('.rule-form')).toBeNull();
+    expect(root.querySelector('#zone-rule-history-note')).toBeNull();
     expect(page.rules()).toEqual([temperatureRule]);
     expect(savedCalls).toEqual([]);
   });

@@ -400,7 +400,11 @@ export class SpacesPage {
             : 'No zone-specific rules are saved yet. Adding a rule creates a zone profile that overrides the global fallback.' }}</p>
           @if (showRuleForm()) {
             <h4 id="zone-rule-form-title">{{ editingRuleId() ? 'Edit rule' : 'Add rule' }}</h4>
+            @if (editingRuleId()) {
+              <p class="contract-note" id="zone-rule-history-note">Changes apply to the current profile. Earlier incidents retain the rule and evidence that triggered their detection.</p>
+            }
             <form class="rule-form" aria-labelledby="zone-rule-form-title" [attr.aria-busy]="ruleBusy()"
+              [attr.aria-describedby]="editingRuleId() ? 'zone-rule-history-note' : null"
               [attr.inert]="ruleBusy() ? '' : null" (ngSubmit)="createRule()">
               <label>Risk type
                 <select #ruleRiskSelect name="riskTypePreset" [(ngModel)]="ruleRiskTypeChoice" (ngModelChange)="onRiskTypeChoiceChange($event)" required>
