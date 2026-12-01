@@ -189,14 +189,12 @@ export class IamFacade {
    * If backend later exposes session revocation,
    * logout can become a Gateway operation.
    */
-  clearSession():
+  clearSession(preserveError = false):
     void {
 
     this.sessionStore.clear();
 
-    this.errorState.set(
-      undefined,
-    );
+    if (!preserveError) this.clearError();
   }
 
   clearError():

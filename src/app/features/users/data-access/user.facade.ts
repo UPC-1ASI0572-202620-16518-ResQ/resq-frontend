@@ -179,16 +179,14 @@ export class UserFacade {
     );
   }
 
-  clearProfile():
+  clearProfile(preserveError = false):
     void {
 
     this.profileState.set(
       undefined,
     );
 
-    this.errorState.set(
-      undefined,
-    );
+    if (!preserveError) this.clearError();
   }
 
   clearError():

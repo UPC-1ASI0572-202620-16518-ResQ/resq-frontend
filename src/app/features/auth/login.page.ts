@@ -111,14 +111,14 @@ import { TranslatePageDirective } from '../../shared/directives/translate-page.d
 
           @if (formError()) {
 
-            <div class="error">
+            <div class="error" role="alert">
               {{ formError() }}
             </div>
           }
 
           @if (session.error(); as authError) {
 
-            <div class="error">
+            <div class="error" role="alert">
               {{ authError.message }}
             </div>
           }

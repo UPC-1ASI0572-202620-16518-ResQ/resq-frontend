@@ -102,12 +102,13 @@ export class AuthSessionFacade {
              * partially authenticated state when
              * authentication succeeds but profile
              * loading fails.
+             * Keep the originating error visible after clearing session data.
              */
             this.iam
-              .clearSession();
+              .clearSession(true);
 
             this.user
-              .clearProfile();
+              .clearProfile(true);
 
             return throwError(
               () =>

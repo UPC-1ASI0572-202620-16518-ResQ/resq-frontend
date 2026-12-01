@@ -27,6 +27,9 @@ const ES: Record<string, string> = {
 };
 
 const UI_ES: Record<string, string> = {
+  'Invalid username or password': 'Usuario o contraseña incorrectos',
+  'Alert severity:': 'Severidad de la alerta:',
+  'Alert severity comes from the recorded risk detection. Incidents are recorded separately when a critical condition is detected.': 'La severidad de la alerta procede de la detección de riesgo registrada. Los incidentes se registran por separado cuando se detecta una condición crítica.',
   ...REDESIGN_UI_ES,
   ...INCIDENTS_UI_ES,
   'Add ESP32': 'Agregar ESP32',
