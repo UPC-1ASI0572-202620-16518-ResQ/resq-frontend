@@ -390,7 +390,18 @@ export class SpacesPage {
           <p class="contract-note">A zone override replaces the global fallback during server-side measurement evaluation.</p>
           @if (showRuleForm()) {
             <form class="rule-form" (ngSubmit)="createRule()">
-              <label>Risk type code<input name="riskTypeCode" [(ngModel)]="ruleRiskType" required pattern="[A-Za-z][A-Za-z0-9_]*" placeholder="GAS_LEAK" /></label>
+              <label>Risk type
+                <select name="riskTypePreset" [(ngModel)]="ruleRiskTypeChoice" (ngModelChange)="onRiskTypeChoiceChange($event)" required>
+                  <option value="" disabled>{{ selectRiskTypePlaceholder() }}</option>
+                  @for (code of availableRiskTypes(); track code) {
+                    <option [value]="code">{{ riskTypeOptionLabel(code) }}</option>
+                  }
+                  <option value="__CUSTOM__">{{ customRiskTypeLabel() }}</option>
+                </select>
+                @if (ruleRiskTypeChoice === '__CUSTOM__') {
+                  <input name="riskTypeCode" [(ngModel)]="ruleRiskType" required pattern="[A-Za-z][A-Za-z0-9_]*" maxlength="50" placeholder="HIGH_TEMPERATURE" />
+                }
+              </label>
               <label>Severity<select name="severityCode" [(ngModel)]="ruleSeverity"><option value="Info">Info</option><option value="Warning">Warning</option><option value="Critical">Critical</option></select></label>
               <label>Variable type
                 @if (measurableCapabilities().length) {
@@ -407,6 +418,9 @@ export class SpacesPage {
               <label>Threshold@if (selectedVariableUnit()) { ({{ selectedVariableUnit() }}) }<input name="threshold" type="number" step="any" [(ngModel)]="ruleThreshold" required /></label>
               <button type="submit" [disabled]="ruleBusy() || !ruleRiskType.trim() || !ruleVariableType.trim() || ruleThreshold === null">Save zone profile</button>
             </form>
+            @if (isAlertFlagSelected()) {
+              <p class="contract-note">{{ alertFlagNotice() }}</p>
+            }
           }
           @if (rulesLoading()) {<p class="contract-note">Loading effective zone rules…</p>}
           @if (rulesError()) {<p class="contract-note">{{ rulesError() }} <button type="button" (click)="loadRules()">Retry</button></p>}
@@ -469,11 +483,43 @@ export class SpaceDetailPage implements OnInit {
     'LESS_THAN_OR_EQUAL',
     'EQUAL',
   ];
-  ruleRiskType = 'GAS_LEAK';
+  ruleRiskTypeChoice = '';
+  ruleRiskType = '';
   ruleSeverity = 'Warning';
   ruleVariableType = '';
   ruleOperator: ComparisonOperator = 'GREATER_THAN_OR_EQUAL';
   ruleThreshold: number | null = null;
+  readonly availableRiskTypes = computed(() => [
+    ...KNOWN_RISK_TYPES,
+    ...new Set(
+      this.rules()
+        .map((rule) => rule.riskTypeCode.trim().toUpperCase())
+        .filter((code) => code && !KNOWN_RISK_TYPES.includes(code as (typeof KNOWN_RISK_TYPES)[number])),
+    ),
+  ]);
+  onRiskTypeChoiceChange(choice: string): void {
+    this.ruleRiskTypeChoice = choice;
+    this.ruleRiskType = choice === '__CUSTOM__' ? '' : choice;
+  }
+  riskTypeOptionLabel(code: string): string {
+    const lang = this.language.language();
+    const label = RISK_TYPE_LABELS[code]?.[lang];
+    return label ? `${label} — ${code}` : code;
+  }
+  selectRiskTypePlaceholder(): string {
+    return this.language.language() === 'es' ? 'Selecciona un tipo de riesgo' : 'Select risk type';
+  }
+  customRiskTypeLabel(): string {
+    return this.language.language() === 'es' ? 'Código personalizado…' : 'Custom code…';
+  }
+  isAlertFlagSelected(): boolean {
+    return this.ruleVariableType.trim().toUpperCase() === 'ALERT_FLAG';
+  }
+  alertFlagNotice(): string {
+    return this.language.language() === 'es'
+      ? 'ALERT_FLAG es una bandera agregada del firmware (gas, temperatura, humedad o movimiento) y no identifica por sí misma el tipo de riesgo.'
+      : 'ALERT_FLAG is an aggregated firmware flag (gas, temperature, humidity, or motion) and does not identify a specific risk type on its own.';
+  }
   readonly measurableCapabilities = computed(() => {
     const sourceDevices = this.zoneDevices().length
       ? this.zoneDevices()
@@ -615,8 +661,8 @@ export class SpaceDetailPage implements OnInit {
     const riskTypeCode = this.ruleRiskType.trim().toUpperCase();
     const variableType = this.ruleVariableType.trim().toUpperCase();
     if (
-      !riskTypeCode ||
-      !variableType ||
+      !CODE_PATTERN.test(riskTypeCode) ||
+      !CODE_PATTERN.test(variableType) ||
       this.ruleThreshold === null ||
       !Number.isFinite(this.ruleThreshold)
     ) return;
@@ -803,6 +849,14 @@ export class SpaceDetailPage implements OnInit {
     ) as SpaceThresholds;
   }
 }
+
+const CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,49}$/;
+const KNOWN_RISK_TYPES = ['FIRE', 'GAS_LEAK', 'EARTHQUAKE'] as const;
+const RISK_TYPE_LABELS: Record<string, { en: string; es: string }> = {
+  FIRE: { en: 'Fire', es: 'Incendio' },
+  GAS_LEAK: { en: 'Gas leak', es: 'Fuga de gas' },
+  EARTHQUAKE: { en: 'Earthquake', es: 'Sismo' },
+};
 
 const PREFERRED_MEASUREMENT_ORDER = [
   'TEMPERATURE_C',

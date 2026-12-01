@@ -197,6 +197,68 @@ describe('SpaceDetailPage monitoring configuration', () => {
     ]);
     expect(page.ruleVariableType).toBe('TEMPERATURE_C');
   });
+
+  it('offers known risk types, supports custom codes, does not classify MOTION as GAS_LEAK, and explains ALERT_FLAG', async () => {
+    const { fixture, page, savedCalls } = setup({
+      language: 'es',
+      profile: {
+        zoneId,
+        source: 'ZONE_OVERRIDE',
+        rules: [
+          {
+            ruleId: 'existing-custom',
+            riskTypeCode: 'HIGH_TEMPERATURE',
+            severityCode: 'Warning',
+            condition: { variableType: 'TEMPERATURE_C', operator: 'GREATER_THAN_OR_EQUAL', threshold: 35 },
+            status: 'ACTIVE',
+          },
+        ],
+      },
+    });
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(page.availableRiskTypes()).toEqual(['FIRE', 'GAS_LEAK', 'EARTHQUAKE', 'HIGH_TEMPERATURE']);
+    const variableSelect = fixture.nativeElement.querySelector('select[name="variableType"]') as HTMLSelectElement;
+    variableSelect.value = 'MOTION';
+    variableSelect.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(page.ruleRiskType).toBe('');
+
+    variableSelect.value = 'ALERT_FLAG';
+    variableSelect.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('bandera agregada');
+
+    const riskSelect = fixture.nativeElement.querySelector('select[name="riskTypePreset"]') as HTMLSelectElement;
+    riskSelect.value = '__CUSTOM__';
+    riskSelect.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('input[name="riskTypeCode"]')).not.toBeNull();
+    page.ruleRiskType = 'INTRUSION_CHECK';
+    page.ruleVariableType = 'MOTION';
+    page.ruleSeverity = 'Warning';
+    page.ruleThreshold = 1;
+    page.createRule();
+
+    expect(savedCalls).toHaveLength(1);
+    expect(savedCalls[0].rules).toEqual([
+      {
+        riskTypeCode: 'HIGH_TEMPERATURE',
+        severityCode: 'Warning',
+        variableType: 'TEMPERATURE_C',
+        operator: 'GREATER_THAN_OR_EQUAL',
+        threshold: 35,
+      },
+      {
+        riskTypeCode: 'INTRUSION_CHECK',
+        severityCode: 'Warning',
+        variableType: 'MOTION',
+        operator: 'GREATER_THAN_OR_EQUAL',
+        threshold: 1,
+      },
+    ]);
+  });
 });
 
 function sampleCatalogDevice(zoneId: string): DeviceCatalogRecord {
