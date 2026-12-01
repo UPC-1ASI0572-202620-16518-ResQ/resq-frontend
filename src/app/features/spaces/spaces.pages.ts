@@ -43,6 +43,13 @@ import {
   MONITORING_GATEWAY,
   MonitoringGateway,
 } from '../monitoring/data-access/monitoring.gateway';
+import {
+  DEVICE_GATEWAY,
+  DeviceCatalogRecord,
+  DeviceGateway,
+} from '../devices/data-access/device.gateway';
+import { LanguageService } from '../../core/services/language.service';
+import { capabilityLabel } from '../../shared/presentation/domain-labels';
 
 @Component({
   selector: 'resq-spaces-page',
@@ -385,10 +392,19 @@ export class SpacesPage {
             <form class="rule-form" (ngSubmit)="createRule()">
               <label>Risk type code<input name="riskTypeCode" [(ngModel)]="ruleRiskType" required pattern="[A-Za-z][A-Za-z0-9_]*" placeholder="GAS_LEAK" /></label>
               <label>Severity<select name="severityCode" [(ngModel)]="ruleSeverity"><option value="Info">Info</option><option value="Warning">Warning</option><option value="Critical">Critical</option></select></label>
-              <label>Variable type<input name="variableType" [(ngModel)]="ruleVariableType" required pattern="[A-Za-z][A-Za-z0-9_]*" placeholder="GAS_PPM" list="zone-variable-types" /></label>
-              <datalist id="zone-variable-types">@for (code of availableVariableTypes(); track code) {<option [value]="code"></option>}</datalist>
+              <label>Variable type
+                @if (measurableCapabilities().length) {
+                  <select name="variableType" [(ngModel)]="ruleVariableType" required>
+                    @for (capability of measurableCapabilities(); track capability.code) {
+                      <option [value]="capability.code">{{ capabilityOptionLabel(capability) }}</option>
+                    }
+                  </select>
+                } @else {
+                  <input name="variableType" [(ngModel)]="ruleVariableType" required pattern="[A-Za-z][A-Za-z0-9_]*" maxlength="50" placeholder="TEMPERATURE_C" />
+                }
+              </label>
               <label>Operator<select name="operator" [(ngModel)]="ruleOperator">@for (operator of operators; track operator) {<option [value]="operator">{{ operatorLabel(operator) }}</option>}</select></label>
-              <label>Threshold<input name="threshold" type="number" step="any" [(ngModel)]="ruleThreshold" required /></label>
+              <label>Threshold@if (selectedVariableUnit()) { ({{ selectedVariableUnit() }}) }<input name="threshold" type="number" step="any" [(ngModel)]="ruleThreshold" required /></label>
               <button type="submit" [disabled]="ruleBusy() || !ruleRiskType.trim() || !ruleVariableType.trim() || ruleThreshold === null">Save zone profile</button>
             </form>
           }
@@ -427,8 +443,11 @@ export class SpaceDetailPage implements OnInit {
   private readonly service = inject(SpaceService);
   private readonly alertWorkspace = inject(AlertWorkspaceFacade);
   private readonly monitoringGateway = inject<MonitoringGateway>(MONITORING_GATEWAY);
+  private readonly deviceGateway = inject<DeviceGateway>(DEVICE_GATEWAY);
+  private readonly language = inject(LanguageService);
   readonly store = inject(BuildingStoreService);
   private readonly snack = inject(MatSnackBar);
+  private readonly zoneDevices = signal<DeviceCatalogRecord[]>([]);
   readonly alertItems = this.alertWorkspace.rows;
   readonly space = computed(() =>
     this.store.spaces().find((space) => space.id === this.route.snapshot.paramMap.get('spaceId')),
@@ -455,15 +474,38 @@ export class SpaceDetailPage implements OnInit {
   ruleVariableType = '';
   ruleOperator: ComparisonOperator = 'GREATER_THAN_OR_EQUAL';
   ruleThreshold: number | null = null;
+  readonly measurableCapabilities = computed(() => {
+    const sourceDevices = this.zoneDevices().length
+      ? this.zoneDevices()
+      : (this.space()?.devices ?? []);
+    const byCode = new Map<string, { code: string; unit?: string }>();
+    for (const device of sourceDevices) {
+      for (const capability of device.capabilities) {
+        if (capability.kind !== 'MEASUREMENT') continue;
+        const code = capability.code.trim().toUpperCase();
+        if (!code) continue;
+        const existing = byCode.get(code);
+        if (!existing || (!existing.unit && capability.unit)) {
+          byCode.set(code, { code, unit: capability.unit });
+        }
+      }
+    }
+    return [...byCode.values()].sort(compareMeasurementCapabilities);
+  });
   readonly availableVariableTypes = computed(() =>
-    [
-      ...new Set(
-        (this.space()?.devices ?? []).flatMap((device) =>
-          device.capabilities.map((capability) => capability.code),
-        ),
-      ),
-    ].sort(),
+    this.measurableCapabilities().map((capability) => capability.code),
   );
+  selectedVariableUnit(): string {
+    const selected = this.ruleVariableType.trim().toUpperCase();
+    const match = this.measurableCapabilities().find((item) => item.code === selected);
+    return formatMeasurementUnit(match?.unit);
+  }
+  capabilityOptionLabel(capability: { code: string; unit?: string }): string {
+    const lang = this.language.language();
+    const label = MEASUREMENT_LABELS[capability.code]?.[lang] ?? capabilityLabel(capability.code);
+    const unit = formatMeasurementUnit(capability.unit);
+    return unit ? `${label} — ${capability.code} — ${unit}` : `${label} — ${capability.code}`;
+  }
   sensors() {
     return (
       this.space()?.devices.filter((device) =>
@@ -518,6 +560,7 @@ export class SpaceDetailPage implements OnInit {
       .spaces()
       .find((space) => space.id === this.route.snapshot.paramMap.get('spaceId'));
     this.alertWorkspace.loadAlerts().subscribe();
+    this.loadZoneCapabilities();
     this.loadRules();
     if (!found) return;
 
@@ -530,6 +573,26 @@ export class SpaceDetailPage implements OnInit {
     this.patchConfiguration(found.sensitivity, profiles[found.sensitivity]!);
   }
 
+  private loadZoneCapabilities(): void {
+    const zoneId = this.route.snapshot.paramMap.get('spaceId') ?? '';
+    if (!zoneId) return;
+    this.deviceGateway.getDevices({ zoneId }, { page: 0, size: 100 }).subscribe({
+      next: (page) => {
+        this.zoneDevices.set(page.items);
+        this.syncDefaultVariableType();
+      },
+      error: () => undefined,
+    });
+  }
+
+  private syncDefaultVariableType(): void {
+    const available = this.availableVariableTypes();
+    if (!available.length) return;
+    if (!this.ruleVariableType || !available.includes(this.ruleVariableType.trim().toUpperCase())) {
+      this.ruleVariableType = available[0];
+    }
+  }
+
   loadRules(): void {
     this.rulesLoading.set(true);
     this.rulesError.set('');
@@ -539,7 +602,7 @@ export class SpaceDetailPage implements OnInit {
         this.rules.set(profile.rules);
         this.profileSource.set(profile.source);
         this.rulesLoading.set(false);
-        if (!this.ruleVariableType) this.ruleVariableType = this.availableVariableTypes()[0] ?? '';
+        this.syncDefaultVariableType();
       },
       error: (error: { message?: string }) => {
         this.rulesLoading.set(false);
@@ -628,7 +691,7 @@ export class SpaceDetailPage implements OnInit {
   }
 
   appliesToZone(rule: DetectionRuleRecord): boolean {
-    return this.availableVariableTypes().includes(rule.condition.variableType);
+    return this.availableVariableTypes().includes(rule.condition.variableType.trim().toUpperCase());
   }
 
   operatorLabel(operator: ComparisonOperator): string {
@@ -739,6 +802,50 @@ export class SpaceDetailPage implements OnInit {
       Object.entries(thresholds).map(([metric, value]) => [metric, value ? { ...value } : value]),
     ) as SpaceThresholds;
   }
+}
+
+const PREFERRED_MEASUREMENT_ORDER = [
+  'TEMPERATURE_C',
+  'HUMIDITY',
+  'GAS_ADC',
+  'MOTION',
+  'WIFI_RSSI',
+];
+
+const MEASUREMENT_LABELS: Record<string, { en: string; es: string }> = {
+  TEMPERATURE_C: { en: 'Temperature', es: 'Temperatura' },
+  HUMIDITY: { en: 'Humidity', es: 'Humedad' },
+  GAS_ADC: { en: 'Gas level', es: 'Nivel de gas' },
+  MOTION: { en: 'Motion', es: 'Movimiento' },
+  WIFI_RSSI: { en: 'Wi-Fi signal', es: 'Señal Wi-Fi' },
+  ALERT_FLAG: { en: 'Alert flag', es: 'Bandera de alerta' },
+};
+
+function compareMeasurementCapabilities(
+  a: { code: string },
+  b: { code: string },
+): number {
+  if (a.code === 'ALERT_FLAG' && b.code !== 'ALERT_FLAG') return 1;
+  if (b.code === 'ALERT_FLAG' && a.code !== 'ALERT_FLAG') return -1;
+  const rankA = PREFERRED_MEASUREMENT_ORDER.indexOf(a.code);
+  const rankB = PREFERRED_MEASUREMENT_ORDER.indexOf(b.code);
+  if (rankA !== -1 && rankB !== -1) return rankA - rankB;
+  if (rankA !== -1) return -1;
+  if (rankB !== -1) return 1;
+  return a.code.localeCompare(b.code);
+}
+
+function formatMeasurementUnit(unit?: string): string {
+  if (!unit) return '';
+  const units: Record<string, string> = {
+    C: '°C',
+    CELSIUS: '°C',
+    PERCENT: '%',
+    ADC: 'ADC',
+    BOOLEAN: 'Boolean',
+    DBM: 'dBm',
+  };
+  return units[unit.trim().toUpperCase()] ?? unit.trim();
 }
 
 function thresholdOrderValidator(metrics: readonly string[]): ValidatorFn {

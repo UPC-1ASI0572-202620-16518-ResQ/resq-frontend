@@ -10,6 +10,7 @@ import { SpaceService } from '../../core/services/data.services';
 import { LanguageService } from '../../core/services/language.service';
 import { TranslatePageDirective } from '../../shared/directives/translate-page.directive';
 import { AlertWorkspaceFacade } from '../alerts/alert-workspace.facade';
+import { DEVICE_GATEWAY, DeviceCatalogRecord } from '../devices/data-access/device.gateway';
 import { MONITORING_GATEWAY, ZoneMonitoringProfile, ZoneMonitoringRuleInput } from '../monitoring/data-access/monitoring.gateway';
 import { Building, Device } from '../../core/models/resq.models';
 
@@ -32,6 +33,7 @@ describe('SpaceDetailPage monitoring configuration', () => {
     language?: 'en' | 'es';
     profile?: ZoneMonitoringProfile;
     devices?: Device[];
+    catalogDevices?: DeviceCatalogRecord[];
   } = {}) {
     localStorage.setItem('resq-language', options.language ?? 'en');
     const savedCalls: Array<{ zoneId: string; rules: ZoneMonitoringRuleInput[] }> = [];
@@ -39,6 +41,17 @@ describe('SpaceDetailPage monitoring configuration', () => {
       zoneId,
       source: 'GLOBAL_FALLBACK',
       rules: [],
+    };
+    const deviceGateway = {
+      getDevices: vi.fn(() =>
+        of({
+          items: options.catalogDevices ?? [],
+          page: 0,
+          size: 100,
+          totalElements: (options.catalogDevices ?? []).length,
+          totalPages: 1,
+        }),
+      ),
     };
     const monitoringGateway = {
       getZoneProfile: vi.fn(() => of(currentProfile)),
@@ -71,6 +84,7 @@ describe('SpaceDetailPage monitoring configuration', () => {
         provideRouter([]),
         { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ spaceId: zoneId }) } } },
         { provide: MONITORING_GATEWAY, useValue: monitoringGateway },
+        { provide: DEVICE_GATEWAY, useValue: deviceGateway },
         { provide: SpaceService, useValue: { updateConfiguration: vi.fn() } },
         { provide: AlertWorkspaceFacade, useValue: { rows: signal([]).asReadonly(), loadAlerts: vi.fn(() => of([])) } },
         { provide: MatSnackBar, useValue: { open: vi.fn() } },
@@ -88,7 +102,7 @@ describe('SpaceDetailPage monitoring configuration', () => {
     page.showRuleForm.set(true);
     fixture.detectChanges();
 
-    return { fixture, page, monitoringGateway, savedCalls, language: TestBed.inject(LanguageService) };
+    return { fixture, page, monitoringGateway, deviceGateway, savedCalls, language: TestBed.inject(LanguageService) };
   }
 
   it.each([
@@ -128,7 +142,86 @@ describe('SpaceDetailPage monitoring configuration', () => {
       });
     },
   );
+
+  it('lists only MEASUREMENT capabilities with labels and units, avoids ALERT_FLAG default, and supports non-ESP32 devices', async () => {
+    const customDevice = sampleEsp32Device(zoneId);
+    customDevice.capabilities.push(
+      { id: 'c7', code: 'CO2_PPM', name: 'CO2', kind: 'MEASUREMENT', category: 'SENSOR', hardware: 'MH-Z19', unit: 'PPM' },
+      { id: 'c8', code: 'ALARM_BUZZER', name: 'Buzzer', kind: 'ACTUATION', category: 'ACTUATOR', hardware: 'Buzzer' },
+    );
+    const { fixture, page } = setup({ language: 'es', devices: [customDevice] });
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(page.availableVariableTypes()).toEqual([
+      'TEMPERATURE_C',
+      'HUMIDITY',
+      'GAS_ADC',
+      'MOTION',
+      'WIFI_RSSI',
+      'CO2_PPM',
+      'ALERT_FLAG',
+    ]);
+    expect(page.ruleVariableType).toBe('TEMPERATURE_C');
+
+    const select = fixture.nativeElement.querySelector('select[name="variableType"]') as HTMLSelectElement;
+    const labels = Array.from(select.options).map((option) => option.textContent?.trim());
+    expect(labels).toEqual([
+      'Temperatura — TEMPERATURE_C — °C',
+      'Humedad — HUMIDITY — %',
+      'Nivel de gas — GAS_ADC — ADC',
+      'Movimiento — MOTION — Boolean',
+      'Señal Wi-Fi — WIFI_RSSI — dBm',
+      'CO2 PPM — CO2_PPM — PPM',
+      'Bandera de alerta — ALERT_FLAG — Boolean',
+    ]);
+  });
+
+  it('hydrates real zone capabilities via DeviceGateway on direct zone URL entry', async () => {
+    const { fixture, page, deviceGateway } = setup({
+      language: 'en',
+      devices: [],
+      catalogDevices: [sampleCatalogDevice(zoneId)],
+    });
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(deviceGateway.getDevices).toHaveBeenCalledWith({ zoneId }, { page: 0, size: 100 });
+    expect(page.availableVariableTypes()).toEqual([
+      'TEMPERATURE_C',
+      'HUMIDITY',
+      'GAS_ADC',
+      'MOTION',
+      'WIFI_RSSI',
+      'ALERT_FLAG',
+    ]);
+    expect(page.ruleVariableType).toBe('TEMPERATURE_C');
+  });
 });
+
+function sampleCatalogDevice(zoneId: string): DeviceCatalogRecord {
+  return {
+    id: 'b4dbe062-1236-4ff9-9ce4-eddd0e244f4d',
+    organizationId: 'org-1',
+    deviceCode: 'ESP32_RESQ_01',
+    name: 'ESP32_RESQ_01',
+    specifications: { manufacturer: 'Espressif', model: 'ESP32' },
+    assignment: { buildingId: 'building-1', zoneId },
+    administrativeStatus: 'ACTIVE',
+    capabilities: [
+      { id: 'c1', code: 'ALERT_FLAG', kind: 'MEASUREMENT', unit: 'BOOLEAN' },
+      { id: 'c2', code: 'TEMPERATURE_C', kind: 'MEASUREMENT', unit: 'C' },
+      { id: 'c3', code: 'HUMIDITY', kind: 'MEASUREMENT', unit: 'PERCENT' },
+      { id: 'c4', code: 'GAS_ADC', kind: 'MEASUREMENT', unit: 'ADC' },
+      { id: 'c5', code: 'MOTION', kind: 'MEASUREMENT', unit: 'BOOLEAN' },
+      { id: 'c6', code: 'WIFI_RSSI', kind: 'MEASUREMENT', unit: 'DBM' },
+      { id: 'c7', code: 'SIREN', kind: 'ACTUATION' },
+    ],
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    version: 1,
+  };
+}
 
 function sampleBuilding(zoneId: string): Building {
   return {
