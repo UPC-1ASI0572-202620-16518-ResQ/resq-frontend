@@ -384,11 +384,15 @@ export class SpacesPage {
           <div class="config-intro">
             <div>
               <h3>Zone Monitoring Profile</h3>
-              <p>Effective server rules for {{ space()!.name }}. Source: {{ profileSource() }}.</p>
+              <p>{{ profileSource() === 'ZONE_OVERRIDE'
+                ? 'Zone-specific rules active for ' + space()!.name + ' (ZONE_OVERRIDE).'
+                : 'Global fallback rules active for ' + space()!.name + ' (GLOBAL_FALLBACK).' }}</p>
             </div>
-            <button type="button" [disabled]="ruleBusy() || rulesLoading()" (click)="showRuleForm.set(!showRuleForm())">{{ showRuleForm() ? 'Cancel' : 'Add zone rule' }}</button>
+            <button type="button" [disabled]="ruleBusy() || rulesLoading()" (click)="showRuleForm.set(!showRuleForm())">{{ showRuleForm() ? 'Cancel' : 'Add rule' }}</button>
           </div>
-          <p class="contract-note">A zone override replaces the global fallback during server-side measurement evaluation.</p>
+          <p class="contract-note">{{ profileSource() === 'ZONE_OVERRIDE'
+            ? 'This zone uses its own monitoring profile and overrides global rules during server-side evaluation.'
+            : 'No zone-specific rules are saved yet. Adding a rule creates a zone profile that overrides the global fallback.' }}</p>
           @if (showRuleForm()) {
             <form class="rule-form" (ngSubmit)="createRule()">
               <label>Risk type
@@ -404,7 +408,7 @@ export class SpacesPage {
                 }
               </label>
               <label>Severity<select name="severityCode" [(ngModel)]="ruleSeverity"><option value="Info">Info</option><option value="Warning">Warning</option><option value="Critical">Critical</option></select></label>
-              <label>Variable type
+              <label>Measurement variable
                 @if (measurableCapabilities().length) {
                   <select name="variableType" [(ngModel)]="ruleVariableType" required>
                     @for (capability of measurableCapabilities(); track capability.code) {
@@ -416,8 +420,8 @@ export class SpacesPage {
                 }
               </label>
               <label>Operator<select name="operator" [(ngModel)]="ruleOperator">@for (operator of operators; track operator) {<option [value]="operator">{{ operatorLabel(operator) }}</option>}</select></label>
-              <label>Threshold@if (selectedVariableUnit()) { ({{ selectedVariableUnit() }}) }<input name="threshold" type="number" step="any" [(ngModel)]="ruleThreshold" required /></label>
-              <button type="submit" [disabled]="ruleBusy() || rulesLoading() || !ruleRiskType.trim() || !ruleVariableType.trim() || ruleThreshold === null">Save zone profile</button>
+              <label>{{ selectedVariableUnit() ? 'Threshold (' + selectedVariableUnit() + ')' : 'Threshold' }}<input name="threshold" type="number" step="any" [(ngModel)]="ruleThreshold" required /></label>
+              <button type="submit" [disabled]="ruleBusy() || rulesLoading() || !ruleRiskType.trim() || !ruleVariableType.trim() || ruleThreshold === null">Save monitoring profile</button>
             </form>
             @if (isAlertFlagSelected()) {
               <p class="contract-note">{{ alertFlagNotice() }}</p>
@@ -432,10 +436,12 @@ export class SpacesPage {
                 <span>{{ rule.severityCode }}</span>
                 <div><b>{{ rule.condition.variableType }}</b><small>{{ operatorLabel(rule.condition.operator) }} {{ rule.condition.threshold }}</small></div>
                 <em>{{ appliesToZone(rule) ? 'Variable present in this zone' : 'Variable not present here' }}</em>
-                <button type="button" [disabled]="ruleBusy()" (click)="toggleRule(rule)">Remove from override</button>
+                <button type="button" [disabled]="ruleBusy() || rulesLoading()" (click)="toggleRule(rule)">{{ profileSource() === 'ZONE_OVERRIDE' ? 'Remove rule' : 'Exclude from zone profile' }}</button>
               </article>
             } @empty {
-              @if (!rulesLoading() && !rulesError()) {<p class="contract-note">No global detection rules are configured.</p>}
+              @if (!rulesLoading() && !rulesError()) {
+                <p class="contract-note">{{ profileSource() === 'ZONE_OVERRIDE' ? 'No rules are active in this zone profile.' : 'No global or zone detection rules are configured yet.' }}</p>
+              }
             }
           </div>
         </section>
@@ -681,9 +687,7 @@ export class SpaceDetailPage implements OnInit {
     );
     if (
       duplicateScope.length &&
-      !window.confirm(
-        `There are already ${duplicateScope.length} active global rule(s) for this risk, severity and variable. Create another active rule anyway?`,
-      )
+      !window.confirm(this.duplicateRuleConfirm(duplicateScope.length))
     ) return;
     this.ruleBusy.set(true);
     const nextRules = [...this.rules().map((rule) => ({
@@ -722,7 +726,7 @@ export class SpaceDetailPage implements OnInit {
   toggleRule(rule: DetectionRuleRecord): void {
     if (this.ruleBusy() || this.rulesLoading()) return;
     const zoneId = this.space()?.id ?? this.route.snapshot.paramMap.get('spaceId') ?? '';
-    if (!zoneId || !window.confirm('Remove this rule from the zone override?')) return;
+    if (!zoneId || !window.confirm(this.removeRuleConfirm())) return;
     const remaining = this.rules().filter((item) => item.ruleId !== rule.ruleId).map((item) => ({
       riskTypeCode: item.riskTypeCode,
       severityCode: item.severityCode,
@@ -748,6 +752,30 @@ export class SpaceDetailPage implements OnInit {
         this.snack.open(error.message ?? 'Rule status could not be changed.', 'Close', { duration: 3500 });
       },
     });
+  }
+
+  private duplicateRuleConfirm(count: number): string {
+    const isZone = this.profileSource() === 'ZONE_OVERRIDE';
+    if (this.language.language() === 'es') {
+      return isZone
+        ? `Ya existen ${count} regla(s) activa(s) en el perfil de esta zona para este riesgo, severidad y variable. ¿Deseas agregar otra regla activa?`
+        : `Ya existen ${count} regla(s) global(es) activa(s) para este riesgo, severidad y variable. ¿Deseas crear otra regla activa en el perfil de esta zona?`;
+    }
+    return isZone
+      ? `There are already ${count} active zone rule(s) for this risk, severity and variable. Add another active rule anyway?`
+      : `There are already ${count} active global rule(s) for this risk, severity and variable. Create another active rule anyway?`;
+  }
+
+  private removeRuleConfirm(): string {
+    const isZone = this.profileSource() === 'ZONE_OVERRIDE';
+    if (this.language.language() === 'es') {
+      return isZone
+        ? '¿Eliminar esta regla del perfil de la zona?'
+        : '¿Excluir esta regla global creando un perfil propio para la zona?';
+    }
+    return isZone
+      ? 'Remove this rule from the zone profile?'
+      : 'Exclude this global rule by saving a zone-specific profile?';
   }
 
   appliesToZone(rule: DetectionRuleRecord): boolean {

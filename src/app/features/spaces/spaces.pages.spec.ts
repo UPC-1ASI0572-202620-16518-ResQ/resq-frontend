@@ -385,6 +385,43 @@ describe('SpaceDetailPage monitoring configuration', () => {
     expect(page.rules()).toEqual([existingRule]);
     expect(snackBar.open).toHaveBeenCalledWith('Invalid threshold rule.', 'Close', { duration: 3500 });
   });
+
+  it('renders complete professional Spanish terminology and distinguishes ZONE_OVERRIDE from GLOBAL_FALLBACK', async () => {
+    const { fixture, page } = setup({
+      language: 'es',
+      profile: {
+        zoneId,
+        source: 'ZONE_OVERRIDE',
+        rules: [{
+          ruleId: 'r-1',
+          riskTypeCode: 'FIRE',
+          severityCode: 'Warning',
+          condition: { variableType: 'TEMPERATURE_C', operator: 'GREATER_THAN_OR_EQUAL', threshold: 20 },
+          status: 'ACTIVE',
+        }],
+      },
+    });
+    page.showRuleForm.set(false);
+    fixture.detectChanges();
+    await Promise.resolve();
+
+    let text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Agregar regla');
+    expect(text).toContain('Reglas específicas de la zona activas para laboratorio2 (ZONE_OVERRIDE).');
+    expect(text).toContain('Eliminar regla');
+    expect(text).not.toContain('No global detection rules');
+
+    page.showRuleForm.set(true);
+    fixture.detectChanges();
+    await Promise.resolve();
+    text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Tipo de riesgo');
+    expect(text).toContain('Severidad');
+    expect(text).toContain('Variable de medición');
+    expect(text).toContain('Operador');
+    expect(text).toContain('Umbral (°C)');
+    expect(text).toContain('Guardar perfil de monitoreo');
+  });
 });
 
 function sampleCatalogDevice(zoneId: string): DeviceCatalogRecord {
