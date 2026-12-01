@@ -20,6 +20,7 @@ import {
   incidentActionLabel,
   normalizeCustomActionCode,
 } from './incident-action-codes';
+import { IncidentSafetyVerificationRecord } from './data-access/incident.gateway';
 
 @Component({
   selector: 'resq-incidents-page',
@@ -428,7 +429,7 @@ interface GuideStep {
               @if (execution.result) {<div class="done"><i>✓</i><section><b>Action result</b><small>{{ execution.result.completedAt.toLocaleString() }}</small><p>{{ execution.result.message || execution.result.resultCode }}</p></section></div>}
             }
             @for (action of row.incident.humanActions; track action.id) {<div class="done"><i>✓</i><section><b>{{ actionLabel(action.actionCode) }}</b><small>{{ action.performedAt.toLocaleString() }}</small><p>{{ action.notes || 'Action recorded.' }}</p></section></div>}
-            <div [class.done]="row.incident.safetyVerified"><i>{{ row.incident.safetyVerified ? '✓' : '·' }}</i><section><b>Safety verification</b><small>{{ row.incident.safeAt?.toLocaleString() || 'Not verified' }}</small><p>{{ row.incident.safetyVerified ? 'The server confirmed a recent normal reading, an online device and the linked rule.' : 'The server has not confirmed a safe condition yet.' }}</p></section></div>
+            <div [class.done]="row.incident.safetyVerified"><i>{{ row.incident.safetyVerified ? '✓' : '·' }}</i><section><b>Safety verification</b><small>{{ row.incident.safeAt?.toLocaleString() || 'Not verified' }}</small><p>{{ row.incident.safetyVerified ? (verifiedAgainstReplacementRule(row) ? 'The server confirmed a recent normal reading, an online device and the active rule that replaced the original one. The original detection evidence is kept.' : 'The server confirmed a recent normal reading, an online device and the linked rule.') : 'The server has not confirmed a safe condition yet.' }}</p></section></div>
             <div [class.done]="row.incident.status === 'RESOLVED' || row.incident.status === 'CLOSED'"><i>{{ row.incident.resolvedAt ? '✓' : '·' }}</i><section><b>Resolution</b><small>{{ row.incident.resolvedAt?.toLocaleString() || 'Pending' }}</small><p>{{ row.incident.resolutionNotes || 'Resolution notes have not been registered yet.' }}</p></section></div>
             <div [class.done]="row.incident.status === 'CLOSED'"><i>{{ row.incident.status === 'CLOSED' ? '✓' : '·' }}</i><section><b>Closure</b><small>{{ row.incident.status === 'CLOSED' ? 'Closed' : 'Pending' }}</small><p>Closure is available only after resolution.</p></section></div>
           </div>
@@ -551,13 +552,19 @@ export class IncidentDetailPage implements OnInit, OnDestroy {
     });
   }
 
+  /** True when the latest safe verification used the rule that superseded the detection's rule. */
+  verifiedAgainstReplacementRule(row: IncidentWorkspaceDetail): boolean {
+    const latest = row.incident.safetyVerifications.at(-1);
+    return !!latest?.safe && latest.linkedRuleSuperseded;
+  }
+
   verifySafe(): void {
     this.busy.set(true);
     this.workspace.verifySafe().subscribe({
       next: (verification) => {
         this.busy.set(false);
         this.reload();
-        this.notify(verification.safe ? 'Server verified a safe condition.' : verification.reason, 'Close', { duration: 4000 });
+        this.notify(verificationMessage(verification), 'Close', { duration: 4000 });
       },
       error: (error: { message?: string }) => {
         this.busy.set(false);
@@ -697,6 +704,18 @@ export class IncidentDetailPage implements OnInit, OnDestroy {
   private reload(): void {
     if (this.incidentId) this.workspace.loadDetail(this.incidentId).subscribe({ error: () => undefined });
   }
+}
+
+function verificationMessage(verification: IncidentSafetyVerificationRecord): string {
+  if (!verification.linkedRuleSuperseded) {
+    return verification.safe ? 'Server verified a safe condition.' : verification.reason;
+  }
+  if (verification.safe) {
+    return 'Server verified a safe condition against the active rule that replaced the original one.';
+  }
+  return verification.evaluatedRuleIds.length
+    ? 'The latest reading still meets the active rule that replaced the original one.'
+    : 'The original rule is no longer active and no active rule replaces it for this zone.';
 }
 
 function withUnit(value: string, variableType: string, unit?: string): string {
