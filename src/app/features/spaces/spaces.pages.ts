@@ -436,7 +436,7 @@ export class SpacesPage {
                 }
               </label>
               <label>Operator<select name="operator" [(ngModel)]="ruleOperator">@for (operator of operators; track operator) {<option [value]="operator">{{ operatorLabel(operator) }}</option>}</select></label>
-              <label>Threshold @if (selectedVariableUnit(); as unit) {<span class="notranslate">({{ unit }})</span>}
+              <label><span>Threshold @if (selectedVariableUnit(); as unit) {<span class="notranslate">({{ unit }})</span>}</span>
                 <input name="threshold" type="number" step="any" [(ngModel)]="ruleThreshold" required />
               </label>
               <div class="rule-actions">
