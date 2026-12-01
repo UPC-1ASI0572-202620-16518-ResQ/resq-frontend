@@ -200,13 +200,13 @@ export class IncidentsPage implements OnInit {
         @if (row.evidence.length) {
           @for (evidence of row.evidence; track evidence.deviceId + evidence.metric) {
             <div class="critical-reading">
-              <section><small>Metric</small><b>{{ evidence.metric }}</b></section>
+              <section><small>Metric</small><b>{{ evidence.metric }}</b><em>{{ evidence.variableType }}</em></section>
               <section><small>Measured value</small><b>{{ evidence.value }} {{ evidence.unit || '' }}</b></section>
               <section><small>Critical threshold</small><b>{{ evidence.criticalThreshold ?? 'Unavailable' }} {{ evidence.unit || '' }}</b></section>
               <section><small>Device</small><b><a [routerLink]="['/devices', evidence.deviceId]">{{ evidence.deviceName }}</a></b><em>{{ evidence.deviceCode }}</em></section>
               <section><small>Zone</small><b>{{ row.location.zoneName }}</b></section>
               <section><small>Detected at</small><b>{{ evidence.measuredAt.toLocaleString() }}</b></section>
-              @if (evidence.ruleId) {<section><small>Rule</small><b>{{ evidence.ruleId }}</b><em>{{ evidence.operator || 'Operator unavailable' }}</em></section>}
+              @if (evidence.ruleId) {<section><small>{{ evidence.ruleHistorical ? 'Historical rule (superseded)' : 'Rule' }}</small><b>{{ evidence.ruleId }}</b><em>{{ evidence.operator || 'Operator unavailable' }}</em></section>}
             </div>
           }
         } @else {

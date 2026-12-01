@@ -1,5 +1,5 @@
 import { Inject, Injectable, signal } from '@angular/core';
-import { Observable, forkJoin, map, of, switchMap, tap } from 'rxjs';
+import { Observable, catchError, forkJoin, map, of, switchMap, tap } from 'rxjs';
 import { ApiError } from '../../core/api/api-error';
 import {
   BUILDING_GATEWAY,
@@ -77,6 +77,7 @@ export interface IncidentWorkspaceEvidence {
   measuredAt: Date;
   ruleId?: string;
   operator?: string;
+  ruleHistorical?: boolean;
 }
 
 export interface IncidentWorkspaceDetail extends IncidentWorkspaceRow {
@@ -163,12 +164,28 @@ export class IncidentWorkspaceFacade {
           executions: incident.riskDetectionId
             ? this.responses.getResponseExecutions({ riskDetectionId: incident.riskDetectionId })
             : of([]),
-          rules: this.risk.getDetectionRules(),
+          zoneProfile: this.monitoring.getZoneProfile(incident.zoneId).pipe(catchError(() => of(undefined))),
           candidateAlerts: incident.riskDetectionId
             ? of([])
             : this.responses.getAlerts({ zoneId: incident.zoneId, riskTypeCode: incident.type }),
         }).pipe(
-          switchMap(({ detection, executions, rules, candidateAlerts }) => {
+          switchMap(({ detection, executions, zoneProfile, candidateAlerts }) => {
+            const effectiveRules = zoneProfile?.rules ?? [];
+            const matchedEffectiveRule = detection?.ruleId
+              ? effectiveRules.find((rule) => rule.ruleId === detection.ruleId)
+              : undefined;
+            const originalRule$ = detection?.ruleId
+              ? (matchedEffectiveRule
+                  ? of(matchedEffectiveRule)
+                  : this.risk.getDetectionRuleById(detection.ruleId).pipe(catchError(() => of(undefined))))
+              : of(undefined);
+            return originalRule$.pipe(
+              switchMap((originalRule) => {
+            const isHistoricalRule = Boolean(
+              originalRule &&
+              (originalRule.status === 'INACTIVE' ||
+                !effectiveRules.some((rule) => rule.ruleId === originalRule.ruleId)),
+            );
             const suggestedAlerts = candidateAlerts
               .sort((a, b) => b.generatedAt.getTime() - a.generatedAt.getTime())
               .slice(0, 3)
@@ -180,7 +197,7 @@ export class IncidentWorkspaceFacade {
               }));
             const detectedEvidence = incident.detectedEvidence
               ? [this.mapIncidentEvidence(incident.detectedEvidence, devices.items)]
-              : this.mapEvidence(detection?.evidence ?? [], devices.items, rules, detection);
+              : this.mapEvidence(detection?.evidence ?? [], devices.items, originalRule, isHistoricalRule);
             const source = detectedEvidence.at(-1);
             if (!source) {
               return of({
@@ -200,7 +217,7 @@ export class IncidentWorkspaceFacade {
               map(({ measurements, connection }) => {
                 const measurement = newestMatchingMeasurement(measurements, source.variableType);
                 const currentEvidence = measurement
-                  ? this.mapCurrentMeasurement(measurement, devices.items, rules)
+                  ? this.mapCurrentMeasurement(measurement, devices.items, effectiveRules)
                   : undefined;
                 return {
                   ...row,
@@ -208,10 +225,12 @@ export class IncidentWorkspaceFacade {
                   evidence: detectedEvidence,
                   currentEvidence,
                   currentConnection: connection,
-                  currentCondition: classifyCurrentCondition(measurement, connection, rules),
+                  currentCondition: classifyCurrentCondition(measurement, connection, effectiveRules),
                   responseExecutions: executions,
                   suggestedAlerts,
                 } satisfies IncidentWorkspaceDetail;
+              }),
+            );
               }),
             );
           }),
@@ -344,14 +363,24 @@ export class IncidentWorkspaceFacade {
   private mapEvidence(
     evidence: DetectionEvidenceRecord[],
     devices: DeviceCatalogRecord[],
-    rules: DetectionRuleRecord[],
-    detection?: RiskDetectionRecord,
+    originalRule?: DetectionRuleRecord,
+    ruleHistorical = false,
   ): IncidentWorkspaceEvidence[] {
     return evidence.map((item) => {
       const device = devices.find((candidate) => candidate.id === item.deviceId);
       const capability = device?.capabilities.find((candidate) => candidate.code === item.variableType);
-      const appliedRule = rules.find((rule) => rule.ruleId === detection?.ruleId);
-      const thresholds = thresholdsFor(item.variableType, rules);
+      const appliesToItem =
+        originalRule &&
+        originalRule.condition.variableType.toUpperCase() === item.variableType.toUpperCase();
+      const originalCritical =
+        appliesToItem && originalRule.severityCode.toUpperCase() === 'CRITICAL'
+          ? originalRule.condition.threshold
+          : undefined;
+      const originalWarning =
+        appliesToItem && originalRule.severityCode.toUpperCase() === 'WARNING'
+          ? originalRule.condition.threshold
+          : undefined;
+
       return {
         deviceId: item.deviceId,
         deviceName: device?.name ?? item.deviceId,
@@ -360,11 +389,12 @@ export class IncidentWorkspaceFacade {
         variableType: item.variableType,
         value: item.value,
         unit: item.unit ?? capability?.unit,
-        warningThreshold: item.warningThreshold ?? thresholds.warning,
-        criticalThreshold: item.criticalThreshold ?? thresholds.critical,
+        warningThreshold: item.warningThreshold ?? originalWarning,
+        criticalThreshold: item.criticalThreshold ?? originalCritical,
         measuredAt: item.measuredAt,
-        ruleId: appliedRule?.ruleId,
-        operator: appliedRule?.condition.operator,
+        ruleId: appliesToItem ? originalRule.ruleId : undefined,
+        operator: appliesToItem ? originalRule.condition.operator : undefined,
+        ruleHistorical: appliesToItem ? ruleHistorical : undefined,
       };
     });
   }
