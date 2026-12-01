@@ -72,6 +72,9 @@ export function mapIncidentResourceDto(
       measuredAt: item.measuredAt ? new Date(item.measuredAt) : undefined,
       ruleSnapshot: item.ruleSnapshot ?? undefined,
       verifiedAt: new Date(item.verifiedAt),
+      linkedRuleId: item.linkedRuleId ?? undefined,
+      linkedRuleSuperseded: item.linkedRuleSuperseded ?? false,
+      evaluatedRuleIds: item.evaluatedRuleIds ?? [],
     })),
 
     createdAt:

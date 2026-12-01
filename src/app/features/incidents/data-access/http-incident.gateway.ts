@@ -254,6 +254,9 @@ export class HttpIncidentGateway
         measuredAt: item.measuredAt ? new Date(item.measuredAt) : undefined,
         ruleSnapshot: item.ruleSnapshot ?? undefined,
         verifiedAt: new Date(item.verifiedAt),
+        linkedRuleId: item.linkedRuleId ?? undefined,
+        linkedRuleSuperseded: item.linkedRuleSuperseded ?? false,
+        evaluatedRuleIds: item.evaluatedRuleIds ?? [],
       })),
       catchError((error) => throwError(() => mapHttpError(error))),
     );

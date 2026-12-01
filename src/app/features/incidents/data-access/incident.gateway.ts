@@ -114,6 +114,12 @@ export interface IncidentSafetyVerificationRecord {
   measuredAt?: Date;
   ruleSnapshot?: string;
   verifiedAt: Date;
+  /** Rule of the original detection; kept as evidence even when superseded. */
+  linkedRuleId?: string;
+  /** True when the server evaluated the active rule that replaced the linked one. */
+  linkedRuleSuperseded: boolean;
+  /** Rules the fresh reading was actually evaluated against. */
+  evaluatedRuleIds: string[];
 }
 
 export interface IncidentQueryFilters {

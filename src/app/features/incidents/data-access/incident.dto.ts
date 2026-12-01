@@ -79,6 +79,9 @@ export interface IncidentSafetyVerificationResourceDto {
   measuredAt?: string | null;
   ruleSnapshot?: string | null;
   verifiedAt: string;
+  linkedRuleId?: string | null;
+  linkedRuleSuperseded?: boolean | null;
+  evaluatedRuleIds?: string[] | null;
 }
 
 export interface IncidentPageResourceDto {
