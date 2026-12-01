@@ -1,10 +1,14 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   inject,
+  Injector,
   OnInit,
   computed,
   signal,
+  viewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import {
@@ -399,7 +403,7 @@ export class SpacesPage {
             <form class="rule-form" aria-labelledby="zone-rule-form-title" [attr.aria-busy]="ruleBusy()"
               [attr.inert]="ruleBusy() ? '' : null" (ngSubmit)="createRule()">
               <label>Risk type
-                <select name="riskTypePreset" [(ngModel)]="ruleRiskTypeChoice" (ngModelChange)="onRiskTypeChoiceChange($event)" required>
+                <select #ruleRiskSelect name="riskTypePreset" [(ngModel)]="ruleRiskTypeChoice" (ngModelChange)="onRiskTypeChoiceChange($event)" required>
                   <option value="" disabled>{{ selectRiskTypePlaceholder() }}</option>
                   @for (code of availableRiskTypes(); track code) {
                     <option [value]="code">{{ riskTypeOptionLabel(code) }}</option>
@@ -428,10 +432,12 @@ export class SpacesPage {
                 }
               </label>
               <label>Operator<select name="operator" [(ngModel)]="ruleOperator">@for (operator of operators; track operator) {<option [value]="operator">{{ operatorLabel(operator) }}</option>}</select></label>
-              <label>{{ selectedVariableUnit() ? 'Threshold (' + selectedVariableUnit() + ')' : 'Threshold' }}<input name="threshold" type="number" step="any" [(ngModel)]="ruleThreshold" required /></label>
-              <div>
+              <label>Threshold @if (selectedVariableUnit(); as unit) {<span class="notranslate">({{ unit }})</span>}
+                <input name="threshold" type="number" step="any" [(ngModel)]="ruleThreshold" required />
+              </label>
+              <div class="rule-actions">
                 <button type="submit" [disabled]="ruleBusy() || rulesLoading() || !!rulesError() || profileUnconfirmed() || !ruleRiskType.trim() || !ruleVariableType.trim() || ruleThreshold === null">{{ editingRuleId() ? 'Save changes' : 'Save monitoring profile' }}</button>
-                <button type="button" [disabled]="ruleBusy()" (click)="closeRuleForm()">Cancel</button>
+                <button class="rule-secondary" type="button" [disabled]="ruleBusy()" (click)="closeRuleForm()">Cancel</button>
               </div>
             </form>
             @if (isAlertFlagSelected()) {
@@ -450,17 +456,26 @@ export class SpacesPage {
           }
           <div class="rule-list">
             @for (rule of rules(); track rule.ruleId) {
-              <article [class.inactive]="rule.status === 'INACTIVE'">
-                <div><b>{{ rule.riskTypeCode }}</b><small>{{ rule.ruleId }}</small></div>
-                <span>{{ rule.severityCode }}</span>
-                <div><b>{{ rule.condition.variableType }}</b><small>{{ operatorLabel(rule.condition.operator) }} {{ rule.condition.threshold }}</small></div>
-                <em>{{ appliesToZone(rule) ? 'Variable present in this zone' : 'Variable not present here' }}</em>
-                <div>
-                  <button type="button" [disabled]="ruleBusy() || rulesLoading() || !!rulesError() || showRuleForm()" (click)="editRule(rule)">Edit rule</button>
-                  <button type="button" [disabled]="ruleBusy() || rulesLoading() || !!rulesError() || profileUnconfirmed() || showRuleForm() || rules().length === 1"
-                    [attr.aria-describedby]="rules().length === 1 ? 'zone-rule-removal-note' : null"
-                    (click)="toggleRule(rule)">{{ profileSource() === 'ZONE_OVERRIDE' ? 'Remove rule' : 'Exclude from zone profile' }}</button>
+              <article [class.inactive]="rule.status === 'INACTIVE'" [class.editing]="editingRuleId() === rule.ruleId">
+                <div class="rule-risk">
+                  @if (riskName(rule.riskTypeCode); as name) {<b>{{ name }}</b>}
+                  <code>{{ rule.riskTypeCode }}</code>
+                  <resq-status-badge [status]="rule.severityCode" />
                 </div>
+                <div class="rule-measurement">
+                  <b>{{ measurementName(rule.condition.variableType) }}
+                    <span class="notranslate">{{ operatorLabel(rule.condition.operator) }} {{ rule.condition.threshold }} {{ measurementUnit(rule.condition.variableType) }}</span>
+                  </b>
+                  <code>{{ rule.condition.variableType }}</code>
+                  <small>{{ appliesToZone(rule) ? 'Variable present in this zone' : 'Variable not present here' }}</small>
+                </div>
+                <div class="rule-actions">
+                  <button class="rule-secondary" type="button" [disabled]="ruleBusy() || rulesLoading() || !!rulesError() || showRuleForm()" (click)="editRule(rule)"><mat-icon aria-hidden="true">edit</mat-icon><span>Edit rule</span></button>
+                  <button class="rule-danger" type="button" [disabled]="ruleBusy() || rulesLoading() || !!rulesError() || profileUnconfirmed() || showRuleForm() || rules().length === 1"
+                    [attr.aria-describedby]="rules().length === 1 ? 'zone-rule-removal-note' : null"
+                    (click)="toggleRule(rule)"><mat-icon aria-hidden="true">delete_outline</mat-icon><span>{{ profileSource() === 'ZONE_OVERRIDE' ? 'Remove rule' : 'Exclude from zone profile' }}</span></button>
+                </div>
+                <small class="rule-trace">Rule ID <code>{{ rule.ruleId }}</code></small>
               </article>
             } @empty {
               @if (!rulesLoading() && !rulesError()) {
@@ -491,6 +506,8 @@ export class SpaceDetailPage implements OnInit {
   private readonly deviceGateway = inject<DeviceGateway>(DEVICE_GATEWAY);
   private readonly zoneThresholds = inject(ZoneThresholdsService);
   private readonly language = inject(LanguageService);
+  private readonly injector = inject(Injector);
+  private readonly ruleRiskSelect = viewChild<ElementRef<HTMLSelectElement>>('ruleRiskSelect');
   readonly store = inject(BuildingStoreService);
   private readonly snack = inject(MatSnackBar);
   private readonly zoneDevices = signal<DeviceCatalogRecord[]>([]);
@@ -538,9 +555,11 @@ export class SpaceDetailPage implements OnInit {
     this.ruleRiskType = choice === '__CUSTOM__' ? '' : choice;
   }
   riskTypeOptionLabel(code: string): string {
-    const lang = this.language.language();
-    const label = RISK_TYPE_LABELS[code]?.[lang];
+    const label = this.riskName(code);
     return label ? `${label} — ${code}` : code;
+  }
+  riskName(code: string): string | undefined {
+    return RISK_TYPE_LABELS[code]?.[this.language.language()];
   }
   selectRiskTypePlaceholder(): string {
     return this.language.language() === 'es' ? 'Selecciona un tipo de riesgo' : 'Select risk type';
@@ -578,13 +597,17 @@ export class SpaceDetailPage implements OnInit {
     this.measurableCapabilities().map((capability) => capability.code),
   );
   selectedVariableUnit(): string {
-    const selected = this.ruleVariableType.trim().toUpperCase();
-    const match = this.measurableCapabilities().find((item) => item.code === selected);
+    return this.measurementUnit(this.ruleVariableType);
+  }
+  measurementUnit(code: string): string {
+    const match = this.measurableCapabilities().find((item) => item.code === code.trim().toUpperCase());
     return formatMeasurementUnit(match?.unit);
   }
+  measurementName(code: string): string {
+    return MEASUREMENT_LABELS[code]?.[this.language.language()] ?? capabilityLabel(code);
+  }
   capabilityOptionLabel(capability: { code: string; unit?: string }): string {
-    const lang = this.language.language();
-    const label = MEASUREMENT_LABELS[capability.code]?.[lang] ?? capabilityLabel(capability.code);
+    const label = this.measurementName(capability.code);
     const unit = formatMeasurementUnit(capability.unit);
     return unit ? `${label} — ${capability.code} — ${unit}` : `${label} — ${capability.code}`;
   }
@@ -709,7 +732,7 @@ export class SpaceDetailPage implements OnInit {
     this.ruleOperator = 'GREATER_THAN_OR_EQUAL';
     this.ruleThreshold = null;
     this.syncDefaultVariableType();
-    this.showRuleForm.set(true);
+    this.openRuleForm();
   }
 
   editRule(rule: DetectionRuleRecord): void {
@@ -722,7 +745,12 @@ export class SpaceDetailPage implements OnInit {
     this.ruleVariableType = rule.condition.variableType;
     this.ruleOperator = rule.condition.operator;
     this.ruleThreshold = rule.condition.threshold;
+    this.openRuleForm();
+  }
+
+  private openRuleForm(): void {
     this.showRuleForm.set(true);
+    afterNextRender(() => this.ruleRiskSelect()?.nativeElement.focus(), { injector: this.injector });
   }
 
   closeRuleForm(): void {

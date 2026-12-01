@@ -287,8 +287,7 @@ describe('SpaceDetailPage monitoring configuration', () => {
     fixture.detectChanges();
 
     const root = fixture.nativeElement as HTMLElement;
-    const edit = [...root.querySelectorAll<HTMLButtonElement>('.rule-list button')]
-      .find((button) => button.textContent?.trim() === 'Edit rule')!;
+    const edit = root.querySelector<HTMLButtonElement>('.rule-list button.rule-secondary')!;
     edit.click();
     fixture.detectChanges();
     await fixture.whenStable();
@@ -485,12 +484,28 @@ describe('SpaceDetailPage monitoring configuration', () => {
     });
     page.closeRuleForm();
     fixture.detectChanges();
-    const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('.rule-list button')];
-    expect(buttons.find((button) => button.textContent?.trim() === 'Remove rule')?.disabled).toBe(true);
-    expect(buttons.find((button) => button.textContent?.trim() === 'Edit rule')?.disabled).toBe(false);
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector<HTMLButtonElement>('.rule-list button.rule-danger')?.disabled).toBe(true);
+    expect(root.querySelector<HTMLButtonElement>('.rule-list button.rule-secondary')?.disabled).toBe(false);
     expect(fixture.nativeElement.textContent).toContain('A zone profile must keep at least one rule.');
     page.toggleRule(temperatureRule);
     expect(savedCalls).toEqual([]);
+  });
+
+  it('shows an actual unit and leaves an unknown measurement without a unit', () => {
+    const unknownRule: DetectionRuleRecord = {
+      ...temperatureRule,
+      ruleId: 'unknown-variable-rule',
+      condition: { variableType: 'CUSTOM_LEVEL', operator: 'LESS_THAN_OR_EQUAL', threshold: -3.5 },
+    };
+    const { fixture } = setup({
+      profile: { zoneId, source: 'ZONE_OVERRIDE', rules: [temperatureRule, unknownRule] },
+    });
+    const cards = fixture.nativeElement.querySelectorAll('.rule-list article') as NodeListOf<HTMLElement>;
+    expect(cards[0].querySelector('.rule-measurement b span')?.textContent?.trim()).toBe('> 12 °C');
+    expect(cards[0].querySelector('.rule-trace code')?.textContent).toBe(temperatureRule.ruleId);
+    expect(cards[1].querySelector('.rule-measurement b span')?.textContent?.trim()).toBe('≤ -3.5');
+    expect(cards[1].querySelector('.rule-measurement code')?.textContent).toBe('CUSTOM_LEVEL');
   });
 
   it('requires a profile reload after an unconfirmed replacement and preserves the edit', () => {
