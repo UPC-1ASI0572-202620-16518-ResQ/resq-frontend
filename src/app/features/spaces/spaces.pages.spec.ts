@@ -3,12 +3,13 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { signal } from '@angular/core';
-import { of } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { SpaceDetailPage } from './spaces.pages';
 import { BuildingStoreService } from '../../core/services/building-store.service';
 import { SpaceService } from '../../core/services/data.services';
 import { LanguageService } from '../../core/services/language.service';
 import { TranslatePageDirective } from '../../shared/directives/translate-page.directive';
+import { ZoneThresholdsService } from '../../shared/sensors/zone-thresholds.service';
 import { AlertWorkspaceFacade } from '../alerts/alert-workspace.facade';
 import { DEVICE_GATEWAY, DeviceCatalogRecord } from '../devices/data-access/device.gateway';
 import { MONITORING_GATEWAY, ZoneMonitoringProfile, ZoneMonitoringRuleInput } from '../monitoring/data-access/monitoring.gateway';
@@ -78,6 +79,7 @@ describe('SpaceDetailPage monitoring configuration', () => {
       }),
     };
 
+    const snackBar = { open: vi.fn() };
     TestBed.configureTestingModule({
       imports: [TranslatedSpaceDetailHost],
       providers: [
@@ -87,7 +89,7 @@ describe('SpaceDetailPage monitoring configuration', () => {
         { provide: DEVICE_GATEWAY, useValue: deviceGateway },
         { provide: SpaceService, useValue: { updateConfiguration: vi.fn() } },
         { provide: AlertWorkspaceFacade, useValue: { rows: signal([]).asReadonly(), loadAlerts: vi.fn(() => of([])) } },
-        { provide: MatSnackBar, useValue: { open: vi.fn() } },
+        { provide: MatSnackBar, useValue: snackBar },
       ],
     });
 
@@ -102,7 +104,16 @@ describe('SpaceDetailPage monitoring configuration', () => {
     page.showRuleForm.set(true);
     fixture.detectChanges();
 
-    return { fixture, page, monitoringGateway, deviceGateway, savedCalls, language: TestBed.inject(LanguageService) };
+    return {
+      fixture,
+      page,
+      monitoringGateway,
+      deviceGateway,
+      savedCalls,
+      snackBar,
+      zoneThresholds: TestBed.inject(ZoneThresholdsService),
+      language: TestBed.inject(LanguageService),
+    };
   }
 
   it.each([
@@ -258,6 +269,121 @@ describe('SpaceDetailPage monitoring configuration', () => {
         threshold: 1,
       },
     ]);
+  });
+
+  it('blocks concurrent saves until PUT confirms, preserves two rules for TEMPERATURE_C, and updates ZoneThresholdsService cache', () => {
+    const firstPut$ = new Subject<ZoneMonitoringProfile>();
+    const secondPut$ = new Subject<ZoneMonitoringProfile>();
+    const thirdPut$ = new Subject<ZoneMonitoringProfile>();
+    const { page, monitoringGateway, zoneThresholds } = setup({ language: 'en' });
+    monitoringGateway.saveZoneProfile
+      .mockReturnValueOnce(firstPut$)
+      .mockReturnValueOnce(secondPut$)
+      .mockReturnValueOnce(thirdPut$);
+
+    // 1) Start saving Warning 20 and verify a concurrent save is blocked until PUT resolves.
+    page.ruleRiskType = 'FIRE';
+    page.ruleSeverity = 'Warning';
+    page.ruleVariableType = 'TEMPERATURE_C';
+    page.ruleThreshold = 20;
+    page.createRule();
+    expect(page.ruleBusy()).toBe(true);
+
+    page.ruleSeverity = 'Critical';
+    page.ruleThreshold = 23;
+    page.createRule();
+    expect(monitoringGateway.saveZoneProfile).toHaveBeenCalledTimes(1);
+
+    const afterWarning: ZoneMonitoringProfile = {
+      zoneId,
+      source: 'ZONE_OVERRIDE',
+      rules: [{
+        ruleId: 'r-warn',
+        riskTypeCode: 'FIRE',
+        severityCode: 'Warning',
+        condition: { variableType: 'TEMPERATURE_C', operator: 'GREATER_THAN_OR_EQUAL', threshold: 20 },
+        status: 'ACTIVE',
+      }],
+    };
+    firstPut$.next(afterWarning);
+    firstPut$.complete();
+
+    expect(page.ruleBusy()).toBe(false);
+    expect(page.profileSource()).toBe('ZONE_OVERRIDE');
+    expect(page.rules()).toHaveLength(1);
+    expect(zoneThresholds.rulesFor(zoneId)).toHaveLength(1);
+    expect(monitoringGateway.getZoneProfile).toHaveBeenCalledTimes(1);
+
+    // 2) Add Critical 23 and verify both rules are preserved.
+    page.ruleRiskType = 'FIRE';
+    page.ruleSeverity = 'Critical';
+    page.ruleVariableType = 'TEMPERATURE_C';
+    page.ruleThreshold = 23;
+    page.createRule();
+    expect(monitoringGateway.saveZoneProfile).toHaveBeenLastCalledWith(zoneId, [
+      { riskTypeCode: 'FIRE', severityCode: 'Warning', variableType: 'TEMPERATURE_C', operator: 'GREATER_THAN_OR_EQUAL', threshold: 20 },
+      { riskTypeCode: 'FIRE', severityCode: 'Critical', variableType: 'TEMPERATURE_C', operator: 'GREATER_THAN_OR_EQUAL', threshold: 23 },
+    ]);
+
+    const afterCritical: ZoneMonitoringProfile = {
+      zoneId,
+      source: 'ZONE_OVERRIDE',
+      rules: [
+        afterWarning.rules[0],
+        {
+          ruleId: 'r-crit',
+          riskTypeCode: 'FIRE',
+          severityCode: 'Critical',
+          condition: { variableType: 'TEMPERATURE_C', operator: 'GREATER_THAN_OR_EQUAL', threshold: 23 },
+          status: 'ACTIVE',
+        },
+      ],
+    };
+    secondPut$.next(afterCritical);
+    secondPut$.complete();
+
+    expect(page.rules()).toHaveLength(2);
+    expect(zoneThresholds.rulesFor(zoneId)).toHaveLength(2);
+
+    // 3) Removing one rule updates cached thresholds as well.
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    page.toggleRule(afterCritical.rules[0]);
+    thirdPut$.next({ zoneId, source: 'ZONE_OVERRIDE', rules: [afterCritical.rules[1]] });
+    thirdPut$.complete();
+
+    expect(page.rules()).toHaveLength(1);
+    expect(zoneThresholds.rulesFor(zoneId).map((r) => r.ruleId)).toEqual(['r-crit']);
+
+    // Explicit cache invalidation clears entry and forces a fresh GET on next read.
+    zoneThresholds.invalidate(zoneId);
+    expect(zoneThresholds.rulesFor(zoneId)).toEqual([]);
+  });
+
+  it('recovers cleanly on HTTP save errors without discarding existing rules', () => {
+    const existingRule = {
+      ruleId: 'r-existing',
+      riskTypeCode: 'FIRE',
+      severityCode: 'Warning',
+      condition: { variableType: 'TEMPERATURE_C', operator: 'GREATER_THAN_OR_EQUAL' as const, threshold: 20 },
+      status: 'ACTIVE' as const,
+    };
+    const { page, monitoringGateway, snackBar } = setup({
+      language: 'en',
+      profile: { zoneId, source: 'ZONE_OVERRIDE', rules: [existingRule] },
+    });
+    monitoringGateway.saveZoneProfile.mockReturnValueOnce(
+      throwError(() => ({ status: 400, message: 'Invalid threshold rule.' })),
+    );
+
+    page.ruleRiskType = 'FIRE';
+    page.ruleSeverity = 'Critical';
+    page.ruleVariableType = 'TEMPERATURE_C';
+    page.ruleThreshold = 23;
+    page.createRule();
+
+    expect(page.ruleBusy()).toBe(false);
+    expect(page.rules()).toEqual([existingRule]);
+    expect(snackBar.open).toHaveBeenCalledWith('Invalid threshold rule.', 'Close', { duration: 3500 });
   });
 });
 

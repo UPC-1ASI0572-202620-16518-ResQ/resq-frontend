@@ -50,6 +50,7 @@ import {
 } from '../devices/data-access/device.gateway';
 import { LanguageService } from '../../core/services/language.service';
 import { capabilityLabel } from '../../shared/presentation/domain-labels';
+import { ZoneThresholdsService } from '../../shared/sensors/zone-thresholds.service';
 
 @Component({
   selector: 'resq-spaces-page',
@@ -385,7 +386,7 @@ export class SpacesPage {
               <h3>Zone Monitoring Profile</h3>
               <p>Effective server rules for {{ space()!.name }}. Source: {{ profileSource() }}.</p>
             </div>
-            <button type="button" (click)="showRuleForm.set(!showRuleForm())">{{ showRuleForm() ? 'Cancel' : 'Add zone rule' }}</button>
+            <button type="button" [disabled]="ruleBusy() || rulesLoading()" (click)="showRuleForm.set(!showRuleForm())">{{ showRuleForm() ? 'Cancel' : 'Add zone rule' }}</button>
           </div>
           <p class="contract-note">A zone override replaces the global fallback during server-side measurement evaluation.</p>
           @if (showRuleForm()) {
@@ -416,7 +417,7 @@ export class SpacesPage {
               </label>
               <label>Operator<select name="operator" [(ngModel)]="ruleOperator">@for (operator of operators; track operator) {<option [value]="operator">{{ operatorLabel(operator) }}</option>}</select></label>
               <label>Threshold@if (selectedVariableUnit()) { ({{ selectedVariableUnit() }}) }<input name="threshold" type="number" step="any" [(ngModel)]="ruleThreshold" required /></label>
-              <button type="submit" [disabled]="ruleBusy() || !ruleRiskType.trim() || !ruleVariableType.trim() || ruleThreshold === null">Save zone profile</button>
+              <button type="submit" [disabled]="ruleBusy() || rulesLoading() || !ruleRiskType.trim() || !ruleVariableType.trim() || ruleThreshold === null">Save zone profile</button>
             </form>
             @if (isAlertFlagSelected()) {
               <p class="contract-note">{{ alertFlagNotice() }}</p>
@@ -458,6 +459,7 @@ export class SpaceDetailPage implements OnInit {
   private readonly alertWorkspace = inject(AlertWorkspaceFacade);
   private readonly monitoringGateway = inject<MonitoringGateway>(MONITORING_GATEWAY);
   private readonly deviceGateway = inject<DeviceGateway>(DEVICE_GATEWAY);
+  private readonly zoneThresholds = inject(ZoneThresholdsService);
   private readonly language = inject(LanguageService);
   readonly store = inject(BuildingStoreService);
   private readonly snack = inject(MatSnackBar);
@@ -647,6 +649,7 @@ export class SpaceDetailPage implements OnInit {
       next: (profile) => {
         this.rules.set(profile.rules);
         this.profileSource.set(profile.source);
+        this.zoneThresholds.invalidate(zoneId, profile.rules);
         this.rulesLoading.set(false);
         this.syncDefaultVariableType();
       },
@@ -658,9 +661,12 @@ export class SpaceDetailPage implements OnInit {
   }
 
   createRule(): void {
+    if (this.ruleBusy() || this.rulesLoading()) return;
+    const zoneId = this.space()?.id ?? this.route.snapshot.paramMap.get('spaceId') ?? '';
     const riskTypeCode = this.ruleRiskType.trim().toUpperCase();
     const variableType = this.ruleVariableType.trim().toUpperCase();
     if (
+      !zoneId ||
       !CODE_PATTERN.test(riskTypeCode) ||
       !CODE_PATTERN.test(variableType) ||
       this.ruleThreshold === null ||
@@ -694,13 +700,17 @@ export class SpaceDetailPage implements OnInit {
         threshold: this.ruleThreshold,
       }];
     this.monitoringGateway
-      .saveZoneProfile(this.space()!.id, nextRules)
+      .saveZoneProfile(zoneId, nextRules)
       .subscribe({
-        next: () => {
+        next: (savedProfile) => {
+          this.rules.set(savedProfile.rules);
+          this.profileSource.set(savedProfile.source);
+          this.zoneThresholds.invalidate(zoneId, savedProfile.rules);
+          this.syncDefaultVariableType();
+          this.ruleThreshold = null;
           this.ruleBusy.set(false);
           this.showRuleForm.set(false);
           this.snack.open('Zone monitoring profile saved.', 'Close', { duration: 3000 });
-          this.loadRules();
         },
         error: (error: { message?: string }) => {
           this.ruleBusy.set(false);
@@ -710,7 +720,9 @@ export class SpaceDetailPage implements OnInit {
   }
 
   toggleRule(rule: DetectionRuleRecord): void {
-    if (!window.confirm('Remove this rule from the zone override?')) return;
+    if (this.ruleBusy() || this.rulesLoading()) return;
+    const zoneId = this.space()?.id ?? this.route.snapshot.paramMap.get('spaceId') ?? '';
+    if (!zoneId || !window.confirm('Remove this rule from the zone override?')) return;
     const remaining = this.rules().filter((item) => item.ruleId !== rule.ruleId).map((item) => ({
       riskTypeCode: item.riskTypeCode,
       severityCode: item.severityCode,
@@ -723,11 +735,13 @@ export class SpaceDetailPage implements OnInit {
       return;
     }
     this.ruleBusy.set(true);
-    this.monitoringGateway.saveZoneProfile(this.space()!.id, remaining).subscribe({
-      next: () => {
+    this.monitoringGateway.saveZoneProfile(zoneId, remaining).subscribe({
+      next: (savedProfile) => {
+        this.rules.set(savedProfile.rules);
+        this.profileSource.set(savedProfile.source);
+        this.zoneThresholds.invalidate(zoneId, savedProfile.rules);
         this.ruleBusy.set(false);
         this.snack.open('Zone profile updated.', 'Close', { duration: 2500 });
-        this.loadRules();
       },
       error: (error: { message?: string }) => {
         this.ruleBusy.set(false);
