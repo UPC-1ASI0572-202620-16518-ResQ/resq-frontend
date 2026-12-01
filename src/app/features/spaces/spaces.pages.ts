@@ -396,8 +396,8 @@ export class SpacesPage {
             <button type="button" [disabled]="ruleBusy() || rulesLoading() || !!rulesError() || showRuleForm()" (click)="openNewRule()">Add rule</button>
           </div>
           <p class="contract-note">{{ profileSource() === 'ZONE_OVERRIDE'
-            ? 'This zone uses its own monitoring profile and overrides global rules during server-side evaluation.'
-            : 'No zone-specific rules are saved yet. Adding a rule creates a zone profile that overrides the global fallback.' }}</p>
+            ? 'For each variable with zone rules, the server evaluates those rules. Other variables use global rules.'
+            : 'Saving a zone profile creates rules for this zone. Global rules stay in place.' }}</p>
           @if (showRuleForm()) {
             <h4 id="zone-rule-form-title">{{ editingRuleId() ? 'Edit rule' : 'Add rule' }}</h4>
             @if (editingRuleId()) {
@@ -718,9 +718,9 @@ export class SpaceDetailPage implements OnInit {
         this.profileUnconfirmed.set(false);
         this.syncDefaultVariableType();
       },
-      error: (error: { message?: string }) => {
+        error: () => {
         this.rulesLoading.set(false);
-        this.rulesError.set(error.message ?? 'Zone monitoring profile could not be loaded.');
+          this.rulesError.set('Zone monitoring profile could not be loaded.');
       },
     });
   }
@@ -794,7 +794,7 @@ export class SpaceDetailPage implements OnInit {
       this.ruleError.set('Enter a finite number for the threshold.');
       return;
     }
-    const duplicateScope = this.rules().filter(
+    const duplicateScope = this.rules().some(
       (rule) =>
         rule.ruleId !== editingRuleId &&
         rule.status === 'ACTIVE' &&
@@ -803,8 +803,8 @@ export class SpaceDetailPage implements OnInit {
         rule.condition.variableType === variableType,
     );
     if (
-      duplicateScope.length &&
-      !window.confirm(this.duplicateRuleConfirm(duplicateScope.length))
+      duplicateScope &&
+      !window.confirm(this.language.translateText('An active rule already uses this risk, severity and variable. Save anyway?'))
     ) return;
     const definition: ZoneMonitoringRuleInput = {
       riskTypeCode,
@@ -850,30 +850,24 @@ export class SpaceDetailPage implements OnInit {
         this.zoneThresholds.invalidate(zoneId, savedProfile.rules);
         this.closeRuleForm();
         this.ruleThreshold = null;
-        this.snack.open('Zone monitoring profile saved.', 'Close', { duration: 3000 });
+        this.snack.open(this.language.translateText('Zone monitoring profile saved.'),
+          this.language.translateText('Close'), { duration: 3000 });
       },
-      error: (error: { status?: number; message?: string }) => {
+      error: (error: { status?: number }) => {
         this.ruleBusy.set(false);
-        const rejected = error.status && error.status >= 400 && error.status < 500;
-        if (rejected) {
-          this.ruleError.set(error.message ?? 'Rule could not be saved.');
-        } else {
+        const status = error.status ?? 0;
+        if (status < 400 || status >= 500 || [409, 412].includes(status)) {
           this.profileUnconfirmed.set(true);
+          return;
         }
+        this.ruleError.set(({
+          400: 'The server rejected the rule. Check the codes, operator and threshold.',
+          401: 'Sign in again to update the zone profile.',
+          403: 'You do not have permission to update this zone profile.',
+          404: 'The zone profile is no longer available.',
+        } as Record<number, string>)[status] ?? 'Rule could not be saved.');
       },
     });
-  }
-
-  private duplicateRuleConfirm(count: number): string {
-    const isZone = this.profileSource() === 'ZONE_OVERRIDE';
-    if (this.language.language() === 'es') {
-      return isZone
-        ? `Ya existen ${count} regla(s) activa(s) en el perfil de esta zona para este riesgo, severidad y variable. ¿Deseas agregar otra regla activa?`
-        : `Ya existen ${count} regla(s) global(es) activa(s) para este riesgo, severidad y variable. ¿Deseas crear otra regla activa en el perfil de esta zona?`;
-    }
-    return isZone
-      ? `There are already ${count} active zone rule(s) for this risk, severity and variable. Add another active rule anyway?`
-      : `There are already ${count} active global rule(s) for this risk, severity and variable. Create another active rule anyway?`;
   }
 
   private removeRuleConfirm(): string {

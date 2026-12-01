@@ -13,6 +13,7 @@ import { ZoneThresholdsService } from '../../shared/sensors/zone-thresholds.serv
 import { AlertWorkspaceFacade } from '../alerts/alert-workspace.facade';
 import { DEVICE_GATEWAY, DeviceCatalogRecord } from '../devices/data-access/device.gateway';
 import { MONITORING_GATEWAY, ZoneMonitoringProfile, ZoneMonitoringRuleInput } from '../monitoring/data-access/monitoring.gateway';
+import { mapZoneMonitoringProfileRequest } from '../monitoring/data-access/monitoring-profile.mapper';
 import { DetectionRuleRecord } from '../risk-detection/data-access/risk-detection.gateway';
 import { Building, Device } from '../../core/models/resq.models';
 
@@ -456,7 +457,7 @@ describe('SpaceDetailPage monitoring configuration', () => {
 
     expect(page.ruleBusy()).toBe(false);
     expect(page.rules()).toEqual([existingRule]);
-    expect(page.ruleError()).toBe('Invalid threshold rule.');
+    expect(page.ruleError()).toBe('The server rejected the rule. Check the codes, operator and threshold.');
     expect(page.showRuleForm()).toBe(true);
     expect(page.editingRuleId()).toBe(existingRule.ruleId);
     expect(page.ruleThreshold).toBe(23);
@@ -584,6 +585,40 @@ describe('SpaceDetailPage monitoring configuration', () => {
     expect(text).toContain('Operador');
     expect(text).toContain('Umbral (°C)');
     expect(text).toContain('Guardar perfil de monitoreo');
+  });
+
+  it.each([
+    ['en', 'Edit rule', 'Save changes', 'Operator'],
+    ['es', 'Editar regla', 'Guardar cambios', 'Operador'],
+  ] as const)('renders rule editing in %s and sends canonical wire values', async (language, edit, save, operator) => {
+    const { fixture, page, savedCalls } = setup({
+      language, profile: { zoneId, source: 'ZONE_OVERRIDE', rules: [temperatureRule] },
+    });
+    page.editRule(temperatureRule);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('.rule-form') as HTMLFormElement;
+    expect(fixture.nativeElement.querySelector('#zone-rule-form-title').textContent).toBe(edit);
+    expect(form.querySelector('[type="submit"]')?.textContent).toBe(save);
+    expect(form.querySelector('select[name="operator"]')?.parentElement?.textContent).toContain(operator);
+    if (language === 'es') {
+      expect(fixture.nativeElement.querySelector('#zone-rule-history-note').textContent).toBe(
+        'Los cambios se aplican al perfil vigente. Los incidentes anteriores conservan la regla y evidencia que originaron su detección.',
+      );
+    }
+
+    page.ruleSeverity = 'Warning';
+    page.ruleOperator = 'LESS_THAN_OR_EQUAL';
+    page.ruleThreshold = 23.75;
+    page.createRule();
+    expect(mapZoneMonitoringProfileRequest(savedCalls[0].rules)).toEqual({ rules: [{
+      riskTypeCode: 'FIRE',
+      severityCode: 'Warning',
+      variableType: 'TEMPERATURE_C',
+      operator: 'LessThanOrEqual',
+      threshold: 23.75,
+    }] });
   });
 });
 
