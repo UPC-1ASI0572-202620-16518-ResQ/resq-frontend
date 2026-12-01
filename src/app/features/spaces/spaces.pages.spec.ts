@@ -13,6 +13,7 @@ import { ZoneThresholdsService } from '../../shared/sensors/zone-thresholds.serv
 import { AlertWorkspaceFacade } from '../alerts/alert-workspace.facade';
 import { DEVICE_GATEWAY, DeviceCatalogRecord } from '../devices/data-access/device.gateway';
 import { MONITORING_GATEWAY, ZoneMonitoringProfile, ZoneMonitoringRuleInput } from '../monitoring/data-access/monitoring.gateway';
+import { DetectionRuleRecord } from '../risk-detection/data-access/risk-detection.gateway';
 import { Building, Device } from '../../core/models/resq.models';
 
 @Component({
@@ -24,6 +25,13 @@ class TranslatedSpaceDetailHost {}
 
 describe('SpaceDetailPage monitoring configuration', () => {
   const zoneId = '7f05274d-fea1-4e04-b26b-ecfdb03bed4f';
+  const temperatureRule: DetectionRuleRecord = {
+    ruleId: 'original-temperature-rule',
+    riskTypeCode: 'FIRE',
+    severityCode: 'Critical',
+    condition: { variableType: 'TEMPERATURE_C', operator: 'GREATER_THAN', threshold: 12 },
+    status: 'ACTIVE',
+  };
 
   afterEach(() => {
     localStorage.removeItem('resq-language');
@@ -269,6 +277,69 @@ describe('SpaceDetailPage monitoring configuration', () => {
         threshold: 1,
       },
     ]);
+  });
+
+  it('prefills all fields and cancels without saving', async () => {
+    const { fixture, page, savedCalls } = setup({
+      profile: { zoneId, source: 'ZONE_OVERRIDE', rules: [temperatureRule] },
+    });
+    page.closeRuleForm();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const edit = [...root.querySelectorAll<HTMLButtonElement>('.rule-list button')]
+      .find((button) => button.textContent?.trim() === 'Edit rule')!;
+    edit.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const form = root.querySelector<HTMLFormElement>('.rule-form')!;
+    const value = (name: string) => form.querySelector<HTMLInputElement>(`[name="${name}"]`)?.value;
+    expect(value('riskTypePreset')).toBe('FIRE');
+    expect(value('severityCode')).toBe('Critical');
+    expect(value('variableType')).toBe('TEMPERATURE_C');
+    expect(value('operator')).toBe('GREATER_THAN');
+    expect(value('threshold')).toBe('12');
+    expect(form.querySelector('[type="submit"]')?.textContent).toContain('Save changes');
+
+    form.querySelector<HTMLButtonElement>('[type="button"]')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.rule-form')).toBeNull();
+    expect(page.rules()).toEqual([temperatureRule]);
+    expect(savedCalls).toEqual([]);
+  });
+
+  it.each([false, true])('replaces the selected rule and preserves other definitions (multiple rules: %s)', (multiple) => {
+    const other: DetectionRuleRecord = {
+      ruleId: 'humidity-rule',
+      riskTypeCode: 'CUSTOM_HUMIDITY_RISK',
+      severityCode: 'Warning',
+      condition: { variableType: 'HUMIDITY', operator: 'GREATER_THAN_OR_EQUAL', threshold: 90 },
+      status: 'ACTIVE',
+    };
+    const { page, savedCalls, zoneThresholds } = setup({
+      profile: { zoneId, source: 'ZONE_OVERRIDE', rules: multiple ? [other, temperatureRule] : [temperatureRule] },
+    });
+    page.editRule(temperatureRule);
+    page.ruleSeverity = 'Warning';
+    page.ruleOperator = 'GREATER_THAN_OR_EQUAL';
+    page.ruleThreshold = 40.25;
+    page.createRule();
+
+    expect(savedCalls).toEqual([{
+      zoneId,
+      rules: [
+        ...(multiple ? [{ riskTypeCode: other.riskTypeCode, severityCode: other.severityCode, ...other.condition }] : []),
+        {
+          riskTypeCode: 'FIRE', severityCode: 'Warning', variableType: 'TEMPERATURE_C',
+          operator: 'GREATER_THAN_OR_EQUAL', threshold: 40.25,
+        },
+      ],
+    }]);
+    expect(page.rules().at(-1)?.ruleId).not.toBe(temperatureRule.ruleId);
+    expect(zoneThresholds.rulesFor(zoneId)).toEqual(page.rules());
+    expect(page.showRuleForm()).toBe(false);
   });
 
   it('blocks concurrent saves until PUT confirms, preserves two rules for TEMPERATURE_C, and updates ZoneThresholdsService cache', () => {
